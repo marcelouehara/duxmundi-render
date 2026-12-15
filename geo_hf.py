@@ -1,0 +1,778 @@
+"""Cenas animadas do canal de geografia em HyperFrames (HTML -> MP4), sem imagem de IA.
+Estilo atlas moderno: oceano azul-escuro, terra cor de papel, paises destacados em cor. Pouco texto (o video e dublado).
+Serve para o longo (1920x1080) e para o Short (1080x1920): tudo e medido por W, H e u = min(W, H) / 1080.
+
+Mapa: Natural Earth 1:50m (dominio publico) em geo/paises.json, projecao Equal Earth (area real) no mundo/mapa,
+Lambert azimutal de area igual centrada no pais em silhueta/comparar (forma e tamanho reais).
+Bandeiras: flag-icons (MIT) em geo/bandeiras.
+A camera de uma cena de mapa parte de onde a cena de mapa anterior terminou (voo continuo).
+O tempo de cada elemento vem do "gatilho" (trecho da fala), como no Futebol Raiz.
+Tipos: mapa, mundo, silhueta, comparar, bandeiras, numero, linha_do_tempo, titulo, citacao. Erro em qualquer cena vira "titulo".
+"""
+import html
+import json
+import math
+import os
+import re
+import shutil
+import unicodedata
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+# identidade Data Dux (guia de marca em Institucional/data-dux-brand-skill.zip): vinho #700B34/#4D0724, rosa #FFBCD7,
+# amarelo #FBE369 so para destaque. Oceano = vinho quase preto; terra = rosa muito claro.
+OC, OC2, TERRA, BORDA, PAPEL, TINTA = "#16070e", "#2a0d1a", "#f6e9ee", "#16070e", "#ffffff", "#16070e"
+CORES = {"vinho": "#b0164f", "amarelo": "#fbe369", "rosa": "#ff8fbd", "roxo": "#7a3e9d", "claro": "#ffbcd7",
+         "terracota": "#b0164f", "mostarda": "#fbe369", "verde": "#ff8fbd", "azul": "#7a3e9d"}
+ORDEM = ["vinho", "amarelo", "rosa", "roxo", "claro"]
+CARD = 3.0
+FT, FL = "Montserrat", "Montserrat"  # largo e geometrico como o logo; Playfair italico so em citacao
+
+_P = None
+
+
+def paises():
+    global _P
+    if _P is None:
+        _P = json.load(open(f"{AQUI}/geo/paises.json"))
+    return _P
+
+
+def esc(s, up=False):
+    s = str(s or "").strip()
+    return html.escape(s.upper() if up else s)
+
+
+def norm(s):
+    s = unicodedata.normalize("NFD", str(s or "").lower())
+    return re.sub(r"\s+", " ", "".join(c for c in s if unicodedata.category(c) != "Mn" and (c.isalnum() or c.isspace()))).strip()
+
+
+def fit(txt, maxw, size, k=0.55, minimo=24):
+    n = max(len(str(txt)), 1)
+    return int(max(minimo, min(size, maxw / (k * n))))
+
+
+def cor(nome, i=0):
+    return CORES.get(norm(nome), CORES[ORDEM[i % len(ORDEM)]])
+
+
+def iso(c):
+    c = str(c or "").strip().upper()
+    return c if c in paises() else None
+
+
+# ---------------- projecoes ----------------
+A1, A2, A3, A4, M = 1.340264, -0.081106, 0.000893, 0.003796, math.sqrt(3) / 2
+S = 1000.0
+
+
+def ee(lon, lat):
+    lam, phi = math.radians(lon), math.radians(lat)
+    th = math.asin(M * math.sin(phi))
+    t2 = th * th
+    t6 = t2 * t2 * t2
+    x = 2 * math.sqrt(3) * lam * math.cos(th) / (3 * (9 * A4 * t6 * t2 + 7 * A3 * t6 + 3 * A2 * t2 + A1))
+    y = th * (A1 + A2 * t2 + t6 * (A3 + A4 * t2))
+    return x * S, -y * S
+
+
+def laea(lon0, lat0):
+    l0, p0 = math.radians(lon0), math.radians(lat0)
+
+    def f(lon, lat):
+        lam, phi = math.radians(lon), math.radians(lat)
+        c = 1 + math.sin(p0) * math.sin(phi) + math.cos(p0) * math.cos(phi) * math.cos(lam - l0)
+        k = math.sqrt(2 / max(c, 1e-9))
+        x = k * math.cos(phi) * math.sin(lam - l0)
+        y = k * (math.cos(p0) * math.sin(phi) - math.sin(p0) * math.cos(phi) * math.cos(lam - l0))
+        return x * 6371, -y * 6371  # km
+    return f
+
+
+def area(r):
+    return abs(sum(r[i][0] * r[i - 1][1] - r[i - 1][0] * r[i][1] for i in range(len(r)))) / 2
+
+
+def bbox(pts):
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return [min(xs), min(ys), max(xs), max(ys)]
+
+
+def uniao(bs):
+    bs = [b for b in bs if b]
+    return [min(b[0] for b in bs), min(b[1] for b in bs), max(b[2] for b in bs), max(b[3] for b in bs)] if bs else None
+
+
+_EE = {}
+
+
+def proj_ee(code):
+    """aneis projetados em Equal Earth + bbox do 'corpo' do pais (sem ilhas pequenas e distantes)."""
+    if code not in _EE:
+        rings = [[ee(lon, lat) for lon, lat in r] for r in paises()[code]["r"]]
+        ar = [area(r) for r in rings]
+        big = max(ar) if ar else 0
+        corpo = [r for r, a in zip(rings, ar) if a >= 0.12 * big]
+        _EE[code] = (rings, uniao([bbox(r) for r in corpo]), uniao([bbox(r) for r in rings]))
+    return _EE[code]
+
+
+def d_path(rings, q=1, mind=0.6):
+    out = []
+    for r in rings:
+        pts, last = [], None
+        for x, y in r:
+            if last is None or abs(x - last[0]) + abs(y - last[1]) >= mind:
+                pts.append(f"{x:.{q}f} {y:.{q}f}")
+                last = (x, y)
+        if len(pts) > 2:
+            out.append("M" + "L".join(pts) + "Z")
+    return "".join(out)
+
+
+MUNDO = [-2750, -1380, 5500, 2760]
+
+
+def ajusta_vb(b, W, H, pad=0.07, minw=260):
+    """bbox -> viewBox [x, y, w, h] com folga e na proporcao da tela."""
+    x0, y0, x1, y1 = b
+    w, h = max(x1 - x0, minw * 0.6), max(y1 - y0, minw * 0.6 * H / W)
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    w, h = w * (1 + 2 * pad), h * (1 + 2 * pad)
+    if w / h < W / H:
+        w = h * W / H
+    else:
+        h = w * H / W
+    if w < minw:
+        w, h = minw, minw * H / W
+    if w > MUNDO[2]:
+        w, h = MUNDO[2], MUNDO[2] * H / W
+    return [cx - w / 2, cy - h / 2, w, h]
+
+
+def vbs(v):
+    return " ".join(f"{a:.1f}" for a in v)
+
+
+def intersecta(b, v):
+    return b and not (b[2] < v[0] or b[0] > v[0] + v[2] or b[3] < v[1] or b[1] > v[1] + v[3])
+
+
+# ---------------- cena ----------------
+class Cena:
+    def __init__(s, pid, d, narr, vd, W, H, cam=None, assets=None):
+        s.p, s.d, s.vd, s.W, s.H = pid, d, vd, W, H
+        s.u = min(W, H) / 1080
+        s.vert = H > W
+        s.narr = norm(narr)
+        s.back, s.front, s.js, s.n = [], [], [], 0
+        s.cam_in, s.cam_out = cam, cam  # viewBox de entrada/saida (para o voo continuo)
+        s.assets = assets if assets is not None else set()
+
+    def T(s, gat, default):
+        t = default
+        g = norm(gat)
+        if g and s.narr:
+            k = s.narr.find(g)
+            if k < 0 and len(g.split()) > 1:
+                k = s.narr.find(" ".join(g.split()[:2]))
+            if k >= 0:
+                t = s.vd * k / max(len(s.narr), 1)
+        return round(max(0.0, min(float(t), s.d - 1.0)), 2)
+
+    def seq(s, n, ini=0.5, fim=None):
+        fim = fim if fim is not None else max(ini + 0.5, s.d - 2.0)
+        return [round(ini + (fim - ini) * k / max(n, 1), 2) for k in range(n)]
+
+    def uid(s, base):
+        s.n += 1
+        return f"{s.p}-{base}{s.n}"
+
+    def anim(s, el, t, de="{ opacity: 0, y: 30 }", para="{ opacity: 1, y: 0, duration: 0.45, ease: \"power3.out\" }"):
+        s.js.append(f'tl.fromTo("#{el}", {de}, {para}, {t});')
+
+    def bandeira(s, code):
+        p = paises().get(code or "", {})
+        i2 = p.get("iso2")
+        if i2 and os.path.exists(f"{AQUI}/geo/bandeiras/{i2}.svg"):
+            s.assets.add(i2)
+            return f"assets/bandeiras/{i2}.svg"
+        return None
+
+    # ---------- texto ----------
+    def legenda(s, txt, t):
+        if not txt:
+            return
+        e = s.uid("leg")
+        u = s.u
+        fs = fit(txt, (s.W - 240 * u) , 46 * u, k=0.6, minimo=26 * u)
+        top = s.H - (300 if s.vert else 150) * u
+        s.front.append(f'<div id="{e}" style="position:absolute;left:0;top:{top:.0f}px;width:{s.W}px;text-align:center" data-layout-allow-overlap>'
+                       f'<span style="display:inline-block;padding:{10*u:.0f}px {30*u:.0f}px;background:{PAPEL};color:{TINTA};font-family:\'{FL}\';font-weight:800;font-size:{fs:.0f}px;letter-spacing:0.04em;border-left:{10*u:.0f}px solid {CORES["vinho"]}">{esc(txt, True)}</span></div>')
+        s.anim(e, t, "{ opacity: 0, y: 40 }")
+
+    # ---------- mapa ----------
+    def mapa(s, alvo_vb, codes_vis, destaques=(), pontos=(), setas=(), rotulos=(), mundo=False):
+        W, H, u = s.W, s.H, s.u
+        ini = s.cam_in or [alvo_vb[0] - alvo_vb[2] * 0.6, alvo_vb[1] - alvo_vb[3] * 0.6, alvo_vb[2] * 2.2, alvo_vb[3] * 2.2]
+        if mundo:
+            ini = s.cam_in or MUNDO_VB(W, H)
+        # voo: se os lugares estao longe, passa por uma vista que cobre os dois
+        cx0, cy0 = ini[0] + ini[2] / 2, ini[1] + ini[3] / 2
+        cx1, cy1 = alvo_vb[0] + alvo_vb[2] / 2, alvo_vb[1] + alvo_vb[3] / 2
+        dist = math.hypot(cx1 - cx0, cy1 - cy0)
+        meio = None
+        if dist > 1.2 * max(ini[2], alvo_vb[2]):
+            meio = ajusta_vb(uniao([[ini[0], ini[1], ini[0] + ini[2], ini[1] + ini[3]],
+                                    [alvo_vb[0], alvo_vb[1], alvo_vb[0] + alvo_vb[2], alvo_vb[1] + alvo_vb[3]]]), W, H, pad=0.02)
+        fimv = [alvo_vb[0] + alvo_vb[2] * 0.02, alvo_vb[1] + alvo_vb[3] * 0.02, alvo_vb[2] * 0.96, alvo_vb[3] * 0.96]
+        s.cam_out = fimv
+        vistas = [ini, alvo_vb, fimv] + ([meio] if meio else [])
+        cobre = uniao([[v[0], v[1], v[0] + v[2], v[1] + v[3]] for v in vistas])
+        cobre_v = [cobre[0], cobre[1], cobre[2] - cobre[0], cobre[3] - cobre[1]]
+        k = alvo_vb[2] / W  # unidades do mapa por pixel na vista final
+        mind = max(0.25, k * 1.2)
+        # grade de lat/lon
+        grade = []
+        for lon in range(-180, 181, 15):
+            grade.append("M" + "L".join(f"{ee(lon, la)[0]:.0f} {ee(lon, la)[1]:.0f}" for la in range(-90, 91, 5)))
+        for la in range(-75, 76, 15):
+            grade.append("M" + "L".join(f"{ee(lo, la)[0]:.0f} {ee(lo, la)[1]:.0f}" for lo in range(-180, 181, 5)))
+        terra = []
+        for c in paises():
+            rings, _, tudo = proj_ee(c)
+            if intersecta(tudo, cobre_v):
+                terra.append(d_path(rings, mind=mind))
+        sid = f"{s.p}-map"
+        g = [f'<path d="{"".join(grade)}" fill="none" stroke="{OC2}" stroke-width="1.2" vector-effect="non-scaling-stroke"/>',
+             f'<path d="{"".join(terra)}" fill="{TERRA}" stroke="{BORDA}" stroke-width="{1.4*u:.1f}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>']
+        fs = lambda px: px * u * k  # noqa: E731  tamanho em px de tela -> unidades do mapa
+        for i, (code, nome_cor, rot, t) in enumerate(destaques):
+            rings, b, _ = proj_ee(code)
+            e = s.uid("hl")
+            c = cor(nome_cor, i)
+            g.append(f'<path id="{e}" d="{d_path(rings, mind=mind)}" fill="{c}" stroke="{PAPEL}" stroke-width="{2.5*u:.1f}" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity="0"/>')
+            s.js.append(f'tl.fromTo("#{e}", {{ opacity: 0 }}, {{ opacity: 1, duration: 0.5, ease: "power2.out" }}, {t});')
+            s.js.append(f'tl.fromTo("#{e}", {{ opacity: 1 }}, {{ opacity: 0.82, duration: 0.35, yoyo: true, repeat: 1, ease: "sine.inOut" }}, {t + 0.55});')
+        for code, txt, t, forte in rotulos:
+            p = paises()[code]
+            x, y = ee(p["lx"], p["ly"])
+            e = s.uid("rt")
+            f = fs(34 if forte else 24)
+            g.append(f'<text id="{e}" x="{x:.1f}" y="{y:.1f}" text-anchor="middle" dominant-baseline="middle" font-family="{FL}" font-weight="800" font-size="{f:.2f}" letter-spacing="{f*0.06:.2f}" fill="{TINTA if forte else "#8a5a6e"}" stroke="{TERRA if not forte else PAPEL}" stroke-width="{f*0.22:.2f}" paint-order="stroke" opacity="0">{esc(txt, True)}</text>')
+            s.js.append(f'tl.fromTo("#{e}", {{ opacity: 0 }}, {{ opacity: 1, duration: 0.4 }}, {t});')
+        for i, (txt, lat, lon, t) in enumerate(pontos):
+            x, y = ee(lon, lat)
+            e = s.uid("pt")
+            r = fs(13)
+            f = fs(30)
+            dx = r * 1.8
+            g.append(f'<g id="{e}" opacity="0"><circle cx="{x:.1f}" cy="{y:.1f}" r="{r*2.6:.2f}" fill="none" stroke="{CORES["vinho"]}" stroke-width="{r*0.35:.2f}" id="{e}r"/>'
+                     f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.2f}" fill="{CORES["vinho"]}" stroke="{PAPEL}" stroke-width="{r*0.4:.2f}"/>'
+                     f'<text x="{x+dx:.1f}" y="{y:.1f}" dominant-baseline="middle" font-family="{FL}" font-weight="800" font-size="{f:.2f}" fill="{TINTA}" stroke="{PAPEL}" stroke-width="{f*0.25:.2f}" paint-order="stroke">{esc(txt, True)}</text></g>')
+            s.js.append(f'tl.fromTo("#{e}", {{ opacity: 0 }}, {{ opacity: 1, duration: 0.3 }}, {t});')
+            s.js.append(f'tl.fromTo("#{e}r", {{ attr: {{ r: {r:.2f} }}, opacity: 1 }}, {{ attr: {{ r: {r*3.2:.2f} }}, opacity: 0, duration: 1.1, ease: "power2.out" }}, {t});')
+        for i, (de, para, rot, t) in enumerate(setas):
+            x0, y0 = ee(de[1], de[0])
+            x1, y1 = ee(para[1], para[0])
+            mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+            nx, ny = -(y1 - y0), x1 - x0
+            cxq, cyq = mx + nx * 0.22, my + ny * 0.22
+            e = s.uid("st")
+            sw = fs(7)
+            ang = math.degrees(math.atan2(y1 - cyq, x1 - cxq))
+            h = fs(26)
+            g.append(f'<path id="{e}" d="M{x0:.1f} {y0:.1f}Q{cxq:.1f} {cyq:.1f} {x1:.1f} {y1:.1f}" pathLength="1" fill="none" stroke="{CORES["amarelo"]}" stroke-width="{sw:.2f}" stroke-linecap="round" stroke-dasharray="1" stroke-dashoffset="1"/>'
+                     f'<path id="{e}h" d="M0 0L{-h:.2f} {-h*0.55:.2f}L{-h:.2f} {h*0.55:.2f}Z" fill="{CORES["amarelo"]}" stroke="{TINTA}" stroke-width="{sw*0.3:.2f}" transform="translate({x1:.1f} {y1:.1f}) rotate({ang:.1f})" opacity="0"/>')
+            s.js.append(f'tl.fromTo("#{e}", {{ attr: {{ "stroke-dashoffset": 1 }} }}, {{ attr: {{ "stroke-dashoffset": 0 }}, duration: 1.4, ease: "power2.inOut" }}, {t});')
+            s.js.append(f'tl.fromTo("#{e}h", {{ opacity: 0 }}, {{ opacity: 1, duration: 0.2 }}, {t + 1.3});')
+            if rot:
+                f = fs(28)
+                er = s.uid("str")
+                g.append(f'<text id="{er}" x="{cxq:.1f}" y="{cyq:.1f}" text-anchor="middle" font-family="{FL}" font-weight="800" font-size="{f:.2f}" fill="{CORES["amarelo"]}" stroke="{OC}" stroke-width="{f*0.3:.2f}" paint-order="stroke" opacity="0">{esc(rot, True)}</text>')
+                s.js.append(f'tl.fromTo("#{er}", {{ opacity: 0 }}, {{ opacity: 1, duration: 0.3 }}, {t + 0.8});')
+        s.back.append(f'<svg id="{sid}" viewBox="{vbs(ini)}" preserveAspectRatio="xMidYMid slice" style="position:absolute;left:0;top:0;width:{W}px;height:{H}px">{"".join(g)}</svg>')
+        if meio:
+            s.js.append(f'tl.fromTo("#{sid}", {{ attr: {{ viewBox: "{vbs(ini)}" }} }}, {{ attr: {{ viewBox: "{vbs(meio)}" }}, duration: 0.9, ease: "power2.in" }}, 0);')
+            s.js.append(f'tl.to("#{sid}", {{ attr: {{ viewBox: "{vbs(alvo_vb)}" }}, duration: 1.1, ease: "power2.out" }}, 0.9);')
+            t_fim = 2.0
+        else:
+            s.js.append(f'tl.fromTo("#{sid}", {{ attr: {{ viewBox: "{vbs(ini)}" }} }}, {{ attr: {{ viewBox: "{vbs(alvo_vb)}" }}, duration: 1.6, ease: "power2.inOut" }}, 0);')
+            t_fim = 1.6
+        if s.d > t_fim + 0.2:
+            s.js.append(f'tl.to("#{sid}", {{ attr: {{ viewBox: "{vbs(fimv)}" }}, duration: {s.d - t_fim:.2f}, ease: "none" }}, {t_fim});')
+        return t_fim
+
+    # ---------- legenda palavra por palavra (Shorts) ----------
+    def karaoke(s, texto):
+        """blocos de ate 3 palavras no topo; a palavra falada fica amarela. Tempo proporcional ao tamanho das palavras."""
+        ws = [w for w in re.split(r"\s+", str(texto or "").strip()) if w]
+        if not ws:
+            return
+        u, W = s.u, s.W
+        pesos = [len(re.sub(r"[^\w]", "", w)) + 2 + (4 if re.search(r"[.,;:!?]$", w) else 0) for w in ws]
+        tot = sum(pesos)
+        ini, acc = [], 0.0
+        for pz in pesos:
+            ini.append(round(0.05 + s.vd * acc / tot, 2))
+            acc += pz
+        blocos, cur = [], []
+        for i, w in enumerate(ws):
+            cur.append(i)
+            if len(cur) == 3 or re.search(r"[.,;:!?]$", w) or i == len(ws) - 1:
+                blocos.append(cur)
+                cur = []
+        for bi, b in enumerate(blocos):
+            e = s.uid("kb")
+            t0 = ini[b[0]]
+            t1 = ini[blocos[bi + 1][0]] if bi + 1 < len(blocos) else s.d
+            txt = " ".join(ws[i] for i in b)
+            fs = fit(txt, W - 140 * u, 92 * u, k=0.62, minimo=54 * u)
+            spans = "".join(f'<span id="{e}w{j}" style="color:#ffffff">{esc(ws[i], True)} </span>' for j, i in enumerate(b))
+            s.front.append(f'<div id="{e}" style="position:absolute;left:{70*u:.0f}px;top:{250*u:.0f}px;width:{W - 140*u:.0f}px;text-align:center;'
+                           f'font-family:\'{FT}\';font-weight:900;font-size:{fs:.0f}px;line-height:1.1;-webkit-text-stroke:{9*u:.0f}px {OC};paint-order:stroke fill;opacity:0" data-layout-allow-overlap>{spans}</div>')
+            s.js.append(f'tl.set("#{e}", {{ opacity: 1 }}, {t0});')
+            s.js.append(f'tl.fromTo("#{e}", {{ scale: 0.85 }}, {{ scale: 1, duration: 0.12, ease: "back.out(2)" }}, {t0});')
+            if t1 < s.d:
+                s.js.append(f'tl.set("#{e}", {{ opacity: 0 }}, {t1});')
+            for j, i in enumerate(b):
+                s.js.append(f'tl.set("#{e}w{j}", {{ color: "{CORES["amarelo"]}" }}, {ini[i]});')
+                if j + 1 < len(b):
+                    s.js.append(f'tl.set("#{e}w{j}", {{ color: "#ffffff" }}, {ini[b[j + 1]]});')
+
+    # ---------- html ----------
+    def html(s, fundo=True):
+        grade = "" if not fundo else (f'<div style="position:absolute;inset:0;background:{OC};background-image:linear-gradient({OC2} 2px, transparent 2px),linear-gradient(90deg, {OC2} 2px, transparent 2px);'
+                                       f'background-size:{120*s.u:.0f}px {120*s.u:.0f}px;background-position:center center"></div>')
+        body = "\n    ".join(([grade] if grade else []) + s.back + s.front)
+        return f"""<template>
+  <style>#root {{ position: absolute; inset: 0; background: {OC}; overflow: hidden; }}</style>
+  <div id="root" data-composition-id="{s.p}" data-width="{s.W}" data-height="{s.H}">
+    {body}
+    <div style="position:absolute;inset:0;box-shadow:inset 0 0 {220*s.u:.0f}px rgba(5,12,20,0.55);pointer-events:none" data-layout-ignore></div>
+  </div>
+  <script>
+    const tl = gsap.timeline({{ paused: true }});
+    {chr(10).join('    ' + j for j in s.js).strip()}
+    window.__timelines["{s.p}"] = tl;
+  </script>
+</template>
+"""
+
+
+def MUNDO_VB(W, H):
+    return ajusta_vb([-2700, -1150, 2700, 1350], W, H, pad=0.0)
+
+
+def lst(v, n):
+    return [x for x in (v if isinstance(v, list) else []) if x][:n]
+
+
+def coord(v):
+    if isinstance(v, (list, tuple)) and len(v) == 2:
+        lat, lon = float(v[0]), float(v[1])
+        if -90 <= lat <= 90 and -180 <= lon <= 180:
+            return lat, lon
+    if isinstance(v, dict):
+        return coord([v.get("lat"), v.get("lon")])
+    raise ValueError(f"coordenada ruim {v!r}")
+
+
+# ---------------- tipos ----------------
+def t_mapa(c, d):
+    codes = [x for x in (iso(p) for p in lst(d.get("paises"), 8)) if x]
+    des = [(iso(h.get("pais")), h.get("cor"), h.get("rotulo"), h.get("gatilho")) for h in lst(d.get("destaques"), 4) if isinstance(h, dict)]
+    des = [h for h in des if h[0]]
+    pts = []
+    for p in lst(d.get("pontos"), 3):
+        lat, lon = coord([p.get("lat"), p.get("lon")])
+        pts.append((p.get("nome"), lat, lon, p.get("gatilho")))
+    sts = []
+    for st in lst(d.get("setas"), 2):
+        sts.append((coord(st.get("de")), coord(st.get("para")), st.get("rotulo"), st.get("gatilho")))
+    bs = [proj_ee(x)[1] for x in codes + [h[0] for h in des]]
+    bs += [[ee(lon, lat)[0], ee(lon, lat)[1]] * 2 for _, lat, lon, _ in pts]
+    for de, pa, _, _ in sts:
+        bs += [[*ee(de[1], de[0])] * 2, [*ee(pa[1], pa[0])] * 2]
+    if not bs:
+        raise ValueError("mapa sem paises")
+    alvo = ajusta_vb(uniao(bs), c.W, c.H)
+    tf = 1.7
+    ts = c.seq(len(des) + len(pts) + len(sts), ini=tf)
+    k = iter(ts)
+    destaques = [(code, cr, rot, max(tf, c.T(g, next(k)))) for code, cr, rot, g in des]
+    pontos = [(n, la, lo, max(tf, c.T(g, next(k)))) for n, la, lo, g in pts]
+    setas = [(de, pa, r, max(tf, c.T(g, next(k)))) for de, pa, r, g in sts]
+    # rotulo dos paises: destacados (forte) e os do enquadramento (fraco), so se cabem na vista
+    rot = []
+    vistos = set()
+    for code, _, r, t in destaques:
+        rot.append((code, r or paises()[code]["pt"], t + 0.2, True))
+        vistos.add(code)
+    for code in codes:
+        if code not in vistos:
+            b = proj_ee(code)[1]
+            if (b[2] - b[0]) > alvo[2] * 0.06:
+                rot.append((code, paises()[code]["pt"], tf, False))
+                vistos.add(code)
+    c.mapa(alvo, codes, destaques, pontos, setas, rot)
+    c.legenda(d.get("legenda"), max(tf, c.T(d.get("legenda_gatilho"), tf + 0.3)))
+
+
+def t_mundo(c, d):
+    des = [(iso(h.get("pais")), h.get("cor"), None, h.get("gatilho")) for h in lst(d.get("destaques"), 8) if isinstance(h, dict)]
+    des = [h for h in des if h[0]]
+    alvo = MUNDO_VB(c.W, c.H)
+    ts = c.seq(len(des), ini=1.0)
+    destaques = [(code, cr or "terracota", None, max(0.8, c.T(g, t))) for (code, cr, _, g), t in zip(des, ts)]
+    # mundo: todos os destaques com a mesma cor de destaque, salvo se o roteiro pediu outra
+    c.cam_in = c.cam_in or alvo
+    c.mapa(alvo, [], destaques, mundo=True)
+    c.legenda(d.get("legenda"), 1.0)
+
+
+def contorno_local(code):
+    p = paises()[code]
+    f = laea(p["lx"], p["ly"])
+    rings = [[f(lon, lat) for lon, lat in r] for r in p["r"]]
+    ar = [area(r) for r in rings]
+    big = max(ar)
+    rings = [r for r, a in zip(rings, ar) if a >= 0.003 * big]
+    return rings, bbox([pt for r in rings for pt in r])
+
+
+def desenha(c, rings, sx, ox, oy, b, cor_, t, el):
+    """desenha aneis (km) escalados por sx com o canto (b[0], b[1]) em (ox, oy) px."""
+    rr = [[((x - b[0]) * sx + ox, (y - b[1]) * sx + oy) for x, y in r] for r in rings]
+    d = d_path(rr, mind=1.0)
+    u = c.u
+    c.back.append(f'<svg style="position:absolute;left:0;top:0;width:{c.W}px;height:{c.H}px" viewBox="0 0 {c.W} {c.H}">'
+                  f'<path id="{el}f" d="{d}" fill="{cor_}" opacity="0"/>'
+                  f'<path id="{el}" d="{d}" pathLength="1" fill="none" stroke="{PAPEL}" stroke-width="{5*u:.1f}" stroke-linejoin="round" stroke-dasharray="1" stroke-dashoffset="1"/></svg>')
+    c.js.append(f'tl.fromTo("#{el}", {{ attr: {{ "stroke-dashoffset": 1 }} }}, {{ attr: {{ "stroke-dashoffset": 0 }}, duration: 1.6, ease: "power2.inOut" }}, {t});')
+    c.js.append(f'tl.fromTo("#{el}f", {{ opacity: 0 }}, {{ opacity: 1, duration: 0.6 }}, {t + 1.2});')
+
+
+def t_silhueta(c, d):
+    code = iso(d.get("pais"))
+    if not code:
+        raise ValueError("pais")
+    rings, b = contorno_local(code)
+    u, W, H = c.u, c.W, c.H
+    num, leg = d.get("numero"), d.get("legenda")
+    if c.vert:
+        box = (100 * u, 450 * u, W - 200 * u, H * 0.33)
+    else:
+        box = (120 * u, 110 * u, (W * 0.55 if num else W - 240 * u), H - 260 * u)
+    bw, bh = b[2] - b[0], b[3] - b[1]
+    sx = min(box[2] / bw, box[3] / bh)
+    ox = box[0] + (box[2] - bw * sx) / 2
+    oy = box[1] + (box[3] - bh * sx) / 2
+    t = c.T(d.get("gatilho"), 0.3)
+    desenha(c, rings, sx, ox, oy, b, cor(d.get("cor"), 0), min(t, 0.4), c.uid("sil"))
+    nome = paises()[code]["pt"]
+    e = c.uid("nm")
+    if c.vert:
+        tx, ty, tw, al = 0, box[1] + box[3] + 190 * u, W, "center"
+    else:
+        tx, ty, tw, al = W * 0.6, H * 0.30, W * 0.36, "left"
+    band = c.bandeira(code)
+    bimg = f'<img src="{band}" style="width:{150*u:.0f}px;height:{112*u:.0f}px;border:{4*u:.0f}px solid {PAPEL};display:block;margin:{"0 auto" if c.vert else "0"} {20*u:.0f}px"/>' if band else ""
+    c.front.append(f'<div id="{e}" style="position:absolute;left:{tx:.0f}px;top:{ty - (150*u if c.vert else 0):.0f}px;width:{tw:.0f}px;text-align:{al}">{bimg}'
+                   f'<div style="font-family:\'{FL}\';font-weight:800;font-size:{fit(nome, tw, 64*u, k=0.62):.0f}px;letter-spacing:0.12em;color:{PAPEL}">{esc(nome, True)}</div></div>')
+    c.anim(e, 1.0)
+    if num:
+        e = c.uid("num")
+        c.front.append(f'<div id="{e}" style="position:absolute;left:{tx:.0f}px;top:{ty + (110 if c.vert else 150)*u:.0f}px;width:{tw:.0f}px;text-align:{al};font-family:\'{FT}\';font-weight:900;font-size:{fit(num, tw, 150*u, k=0.62):.0f}px;line-height:1;color:{CORES["amarelo"]}">{esc(num, True)}</div>')
+        c.anim(e, max(1.4, c.T(d.get("gatilho"), 1.4)), "{ opacity: 0, scale: 0.6 }", '{ opacity: 1, scale: 1, duration: 0.5, ease: "back.out(1.7)" }')
+    if leg:
+        c.legenda(leg, 1.8)
+
+
+def t_comparar(c, d):
+    a, b_ = iso(d.get("a")), iso(d.get("b"))
+    if not a or not b_:
+        raise ValueError("comparar")
+    ra, ba = contorno_local(a)
+    rb, bb = contorno_local(b_)
+    u, W, H = c.u, c.W, c.H
+    if c.vert:
+        slots = [(90 * u, 450 * u, W - 180 * u, H * 0.25), (90 * u, 450 * u + H * 0.32, W - 180 * u, H * 0.25)]
+    else:
+        slots = [(110 * u, 120 * u, W / 2 - 170 * u, H - 420 * u), (W / 2 + 60 * u, 120 * u, W / 2 - 170 * u, H - 420 * u)]
+    sx = min(min(s[2] / (bx[2] - bx[0]), s[3] / (bx[3] - bx[1])) for s, bx in zip(slots, (ba, bb)))
+    t = c.T(d.get("gatilho"), 0.3)
+    for i, (code, rings, bx, sl) in enumerate(((a, ra, ba, slots[0]), (b_, rb, bb, slots[1]))):
+        w, h = (bx[2] - bx[0]) * sx, (bx[3] - bx[1]) * sx
+        ox, oy = sl[0] + (sl[2] - w) / 2, sl[1] + (sl[3] - h) / 2
+        desenha(c, rings, sx, ox, oy, bx, CORES[ORDEM[i]], min(t, 0.3) + 0.5 * i, c.uid("cmp"))
+        nome = paises()[code]["pt"]
+        e = c.uid("cn")
+        band = c.bandeira(code)
+        y = sl[1] + sl[3] + 20 * u
+        bimg = f'<img src="{band}" style="width:{72*u:.0f}px;height:{54*u:.0f}px;border:{3*u:.0f}px solid {PAPEL};vertical-align:middle;margin-right:{16*u:.0f}px"/>' if band else ""
+        c.front.append(f'<div id="{e}" style="position:absolute;left:{sl[0]:.0f}px;top:{y:.0f}px;width:{sl[2]:.0f}px;text-align:center;white-space:nowrap">{bimg}'
+                       f'<span style="vertical-align:middle;font-family:\'{FL}\';font-weight:800;font-size:{fit(nome, sl[2] - 120*u, 50*u, k=0.66):.0f}px;letter-spacing:0.1em;color:{PAPEL}">{esc(nome, True)}</span></div>')
+        c.anim(e, 1.2 + 0.5 * i)
+    c.legenda(d.get("legenda"), 2.4)
+
+
+def t_bandeiras(c, d):
+    its = [x for x in lst(d.get("itens"), 3) if iso(x.get("pais"))]
+    if not its:
+        raise ValueError("bandeiras")
+    u, W, H = c.u, c.W, c.H
+    n = len(its)
+    ts = c.seq(n, ini=0.3)
+    for i, (it, tt) in enumerate(zip(its, ts)):
+        code = iso(it["pais"])
+        tt = c.T(it.get("gatilho"), tt) if i else min(0.5, c.T(it.get("gatilho"), tt))
+        band = c.bandeira(code)
+        if c.vert:
+            fw = 380 * u
+            x, y = (W - fw) / 2, 470 * u + (H - 470 * u - n * 480 * u) / 2 + i * 480 * u
+        else:
+            fw = min(480 * u, (W - 300 * u) / n - 60 * u)
+            x, y = (W - n * fw - (n - 1) * 80 * u) / 2 + i * (fw + 80 * u), H * 0.26
+        txt = it.get("texto") or paises()[code]["pt"]
+        e = c.uid("bd")
+        img = f'<img src="{band}" style="width:{fw:.0f}px;height:{fw*0.75:.0f}px;border:{6*u:.0f}px solid {PAPEL};display:block;box-shadow:0 {14*u:.0f}px {30*u:.0f}px rgba(0,0,0,0.45)"/>' if band else ""
+        c.front.append(f'<div id="{e}" style="position:absolute;left:{x:.0f}px;top:{y:.0f}px;width:{fw:.0f}px;text-align:center">{img}'
+                       f'<div style="margin-top:{22*u:.0f}px;font-family:\'{FL}\';font-weight:800;font-size:{fit(txt, fw, 44*u, k=0.62):.0f}px;letter-spacing:0.08em;color:{PAPEL}">{esc(txt, True)}</div></div>')
+        c.anim(e, tt, "{ opacity: 0, y: 60, rotation: -4 }", '{ opacity: 1, y: 0, rotation: 0, duration: 0.55, ease: "back.out(1.5)" }')
+
+
+def t_numero(c, d):
+    num = d.get("numero")
+    if not num:
+        raise ValueError("numero")
+    u, W, H = c.u, c.W, c.H
+    t = c.T(d.get("gatilho"), 0.4)
+    code = iso(d.get("pais"))
+    band = c.bandeira(code) if code else None
+    if band:
+        e = c.uid("nb")
+        c.front.append(f'<img id="{e}" src="{band}" style="position:absolute;left:{(W - 200*u)/2:.0f}px;top:{H*0.5 - 330*u:.0f}px;width:{200*u:.0f}px;height:{150*u:.0f}px;border:{5*u:.0f}px solid {PAPEL}"/>')
+        c.anim(e, max(0, t - 0.3))
+    e = c.uid("n")
+    c.front.append(f'<div id="{e}" style="position:absolute;left:0;top:{H*0.5 - 140*u:.0f}px;width:{W}px;text-align:center;font-family:\'{FT}\';font-weight:900;font-size:{fit(num, W - 200*u, 260*u, k=0.62):.0f}px;line-height:1;color:{CORES["amarelo"]}">{esc(num, True)}</div>')
+    c.anim(e, t, "{ opacity: 0, scale: 0.5 }", '{ opacity: 1, scale: 1, duration: 0.6, ease: "back.out(1.6)" }')
+    leg = d.get("legenda")
+    if leg:
+        e = c.uid("nl")
+        c.front.append(f'<div id="{e}" style="position:absolute;left:{100*u:.0f}px;top:{H*0.5 + 150*u:.0f}px;width:{W - 200*u:.0f}px;text-align:center;font-family:\'{FL}\';font-weight:800;font-size:{fit(leg, W - 200*u, 54*u, k=0.62):.0f}px;letter-spacing:0.1em;color:{PAPEL}">{esc(leg, True)}</div>')
+        c.anim(e, t + 0.4)
+
+
+def t_linha(c, d):
+    its = lst(d.get("itens"), 4)
+    if len(its) < 2:
+        raise ValueError("linha")
+    u, W, H = c.u, c.W, c.H
+    n = len(its)
+    ts = c.seq(n, ini=0.4)
+    if c.vert:
+        x0 = 220 * u
+        c.back.append(f'<div id="{c.p}-eixo" style="position:absolute;left:{x0:.0f}px;top:{H*0.27:.0f}px;width:{8*u:.0f}px;height:{H*0.55:.0f}px;background:{PAPEL};transform-origin:top center"></div>')
+        c.js.append(f'tl.fromTo("#{c.p}-eixo", {{ scaleY: 0 }}, {{ scaleY: 1, duration: 0.8, ease: "power2.inOut" }}, 0.1);')
+    else:
+        c.back.append(f'<div id="{c.p}-eixo" style="position:absolute;left:{160*u:.0f}px;top:{H*0.5:.0f}px;width:{W - 320*u:.0f}px;height:{8*u:.0f}px;background:{PAPEL};transform-origin:left center"></div>')
+        c.js.append(f'tl.fromTo("#{c.p}-eixo", {{ scaleX: 0 }}, {{ scaleX: 1, duration: 0.8, ease: "power2.inOut" }}, 0.1);')
+    for i, (it, tt) in enumerate(zip(its, ts)):
+        e = c.uid("ano")
+        ano, leg = str(it.get("ano") or ""), str(it.get("legenda") or "")
+        dot = f'<div style="width:{40*u:.0f}px;height:{40*u:.0f}px;border-radius:50%;background:{CORES[ORDEM[i % 5]]};border:{6*u:.0f}px solid {PAPEL};{"" if c.vert else "margin:0 auto;"}"></div>'
+        if c.vert:
+            y = H * 0.27 + (H * 0.55) * (i + 0.5) / n - 60 * u
+            c.front.append(f'<div id="{e}" style="position:absolute;left:{x0 - 16*u:.0f}px;top:{y:.0f}px;display:flex;align-items:center;gap:{30*u:.0f}px">{dot}'
+                           f'<div><div style="font-family:\'{FT}\';font-weight:900;font-size:{100*u:.0f}px;line-height:1;color:{CORES["amarelo"]}">{esc(ano)}</div>'
+                           f'<div style="font-family:\'{FL}\';font-weight:800;font-size:{fit(leg, W - 420*u, 44*u, k=0.62):.0f}px;color:{PAPEL};letter-spacing:0.06em">{esc(leg, True)}</div></div></div>')
+        else:
+            w = (W - 320 * u) / n
+            x = 160 * u + i * w
+            c.front.append(f'<div id="{e}" style="position:absolute;left:{x:.0f}px;top:{H*0.5 - 16*u:.0f}px;width:{w:.0f}px;text-align:center">{dot}'
+                           f'<div style="margin-top:{24*u:.0f}px;font-family:\'{FT}\';font-weight:900;font-size:{fit(ano, w, 110*u, k=0.6):.0f}px;line-height:1;color:{CORES["amarelo"]}">{esc(ano)}</div>'
+                           f'<div style="margin-top:{10*u:.0f}px;font-family:\'{FL}\';font-weight:800;font-size:{fit(leg, w - 30*u, 38*u, k=0.62):.0f}px;color:{PAPEL};letter-spacing:0.06em">{esc(leg, True)}</div></div>')
+        c.anim(e, c.T(it.get("gatilho"), tt) if i else min(0.6, c.T(it.get("gatilho"), tt)))
+
+
+def t_titulo(c, d):
+    ls = [x if isinstance(x, dict) else {"texto": x} for x in lst(d.get("linhas"), 2)]
+    if not ls:
+        raise ValueError("titulo")
+    u, W, H = c.u, c.W, c.H
+    n = len(ls)
+    for i, l in enumerate(ls):
+        txt = l.get("texto")
+        fs = fit(txt, W - 240 * u, (150 if i == 0 else 110) * u, k=0.6)
+        y = H / 2 - (n * 170 * u) / 2 + i * 190 * u
+        e = c.uid("tt")
+        col = PAPEL if i == 0 else CORES["amarelo"]
+        c.front.append(f'<div id="{e}" style="position:absolute;left:{120*u:.0f}px;top:{y:.0f}px;width:{W - 240*u:.0f}px;text-align:center;font-family:\'{FT}\';font-weight:900;font-size:{fs:.0f}px;line-height:1.05;color:{col}">{esc(txt)}</div>')
+        c.anim(e, 0.2 if i == 0 else c.T(l.get("gatilho"), 0.9), "{ opacity: 0, y: 50 }")
+
+
+def t_citacao(c, d):
+    txt = d.get("texto")
+    if not txt:
+        raise ValueError("citacao")
+    u, W, H = c.u, c.W, c.H
+    w = W - 300 * u
+    e = c.uid("q")
+    c.front.append(f'<div id="{e}" style="position:absolute;left:{150*u:.0f}px;top:{H*0.5 - 220*u:.0f}px;width:{w:.0f}px;padding:{50*u:.0f}px {60*u:.0f}px;background:{PAPEL};border-left:{16*u:.0f}px solid {CORES["vinho"]}">'
+                   f'<div style="font-family:\'Playfair Display\';font-style:italic;font-weight:700;font-size:{fit(txt, w * 2.2, 70*u, k=0.5):.0f}px;line-height:1.2;color:{TINTA}">“{esc(txt)}”</div>'
+                   f'<div style="margin-top:{24*u:.0f}px;font-family:\'{FL}\';font-weight:800;font-size:{36*u:.0f}px;letter-spacing:0.1em;color:{CORES["vinho"]}">{esc(d.get("autor"), True)}</div></div>')
+    c.anim(e, c.T(d.get("gatilho"), 0.3), "{ opacity: 0, x: -60 }", '{ opacity: 1, x: 0, duration: 0.5, ease: "power3.out" }')
+
+
+TIPOS = {"mapa": t_mapa, "mundo": t_mundo, "silhueta": t_silhueta, "comparar": t_comparar, "bandeiras": t_bandeiras,
+         "numero": t_numero, "linha_do_tempo": t_linha, "titulo": t_titulo, "citacao": t_citacao}
+ALIAS = {"linha": "linha_do_tempo", "bandeira": "bandeiras", "comparacao": "comparar", "mapa_mundi": "mundo", "frase": "citacao"}
+
+
+def palavras_fortes(narr, n=5):
+    ws = [w for w in re.findall(r"[\wÀ-ú]+", narr or "") if len(w) > 3]
+    return " ".join(ws[:n]) or "..."
+
+
+def montar_cena(pid, d_cena, narr, vd, W, H, cam, assets, legenda=False):
+    """devolve (html, tipo_usado, camera_de_saida)."""
+    spec = d_cena if isinstance(d_cena, dict) else {}
+    tipo = norm(str(spec.get("tipo") or "").replace("_", " ").replace("-", " ")).replace(" ", "_")
+    tipo = ALIAS.get(tipo, tipo)
+    d = round(vd + 0.45, 2)
+    try:
+        c = Cena(pid, d, narr, vd, W, H, cam if tipo in ("mapa", "mundo") else None, assets)
+        TIPOS[tipo](c, spec)
+        if legenda:
+            c.karaoke(narr)
+        return c.html(), tipo, (c.cam_out if tipo in ("mapa", "mundo") else cam)
+    except Exception as e:  # noqa: BLE001
+        print(f"cena {pid}: tipo {tipo!r} falhou ({type(e).__name__}: {e}); usando titulo", flush=True)
+        c = Cena(pid, d, narr, vd, W, H, None, assets)
+        txt = spec.get("legenda") or spec.get("titulo") or spec.get("texto") or palavras_fortes(narr)
+        t_titulo(c, {"linhas": [{"texto": txt}]})
+        if legenda:
+            c.karaoke(narr)
+        return c.html(), "titulo*", cam
+
+
+def capitulo_html(pid, n, titulo, W, H):
+    u = min(W, H) / 1080
+    fs = fit(titulo, W - 300 * u, 150 * u, k=0.55)
+    return f"""<template>
+  <style>#root {{ position: absolute; inset: 0; background: {OC}; overflow: hidden; }}</style>
+  <div id="root" data-composition-id="{pid}" data-width="{W}" data-height="{H}">
+    <div style="position:absolute;inset:0;background-image:linear-gradient({OC2} 2px, transparent 2px),linear-gradient(90deg, {OC2} 2px, transparent 2px);background-size:{120*u:.0f}px {120*u:.0f}px"></div>
+    <div id="{pid}-n" style="position:absolute;left:{150*u:.0f}px;top:{H/2 - 170*u:.0f}px;font-family:'{FL}';font-weight:800;font-size:{48*u:.0f}px;letter-spacing:0.3em;color:{CORES['mostarda']}">CAPÍTULO {n}</div>
+    <div id="{pid}-t" style="position:absolute;left:{144*u:.0f}px;top:{H/2 - 90*u:.0f}px;width:{W - 300*u:.0f}px;font-family:'{FT}';font-weight:900;font-size:{fs:.0f}px;line-height:1.05;color:{PAPEL}">{esc(titulo)}</div>
+    <div id="{pid}-l" style="position:absolute;left:{150*u:.0f}px;top:{H/2 + 120*u:.0f}px;width:{500*u:.0f}px;height:{8*u:.0f}px;background:{CORES['terracota']};transform-origin:left center"></div>
+  </div>
+  <script>
+    const tl = gsap.timeline({{ paused: true }});
+    tl.fromTo("#{pid}-n", {{ opacity: 0, x: -50 }}, {{ opacity: 1, x: 0, duration: 0.4, ease: "power3.out" }}, 0.15);
+    tl.fromTo("#{pid}-t", {{ opacity: 0, y: 40 }}, {{ opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }}, 0.3);
+    tl.fromTo("#{pid}-l", {{ scaleX: 0 }}, {{ scaleX: 1, duration: 0.7, ease: "power2.inOut" }}, 0.6);
+    tl.to(["#{pid}-n", "#{pid}-t", "#{pid}-l"], {{ opacity: 0, duration: 0.3 }}, {CARD - 0.4});
+    window.__timelines["{pid}"] = tl;
+  </script>
+</template>
+"""
+
+
+def raiz_html(total, hosts, audios, W, H):
+    return f"""<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width={W}, height={H}" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>* {{ margin: 0; padding: 0; box-sizing: border-box; }} html, body {{ width: {W}px; height: {H}px; overflow: hidden; background: {OC}; }}</style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="{total}" data-width="{W}" data-height="{H}">
+      {chr(10).join('      ' + h for h in hosts).strip()}
+      {chr(10).join('      ' + a for a in audios).strip()}
+    </div>
+    <script>window.__timelines["main"] = gsap.timeline({{ paused: true }});</script>
+  </body>
+</html>
+"""
+
+
+def montar_projeto(pasta, cenas, duracoes, capitulos=None, W=1920, H=1080, audio_pat="assets/audio/f{i:02d}.mp3", legenda=False):
+    """cenas: [{"narration", "cena"}]; duracoes: s de voz por cena; capitulos: {indice: (n, titulo)}.
+    Devolve (total, marcas de capitulo, tipos)."""
+    capitulos = capitulos or {}
+    os.makedirs(f"{pasta}/compositions", exist_ok=True)
+    t, hosts, audios, marcas, tipos, cam, assets = 0.0, [], [], [], [], None, set()
+    for i, (c, vd) in enumerate(zip(cenas, duracoes)):
+        if i in capitulos:
+            n, tit = capitulos[i]
+            m, sec = divmod(int(t), 60)
+            marcas.append(f"{m}:{sec:02d} {tit}")
+            if i > 0:
+                pid = f"cap{n}"
+                open(f"{pasta}/compositions/{pid}.html", "w").write(capitulo_html(pid, n, tit, W, H))
+                hosts.append(f'<div id="{pid}" data-composition-id="{pid}" data-composition-src="compositions/{pid}.html" data-start="{t:.2f}" data-duration="{CARD}" data-track-index="1" data-track-kind="graphics" data-width="{W}" data-height="{H}"></div>')
+                t = round(t + CARD, 2)
+        pid = f"c{i}"
+        h, tipo, cam = montar_cena(pid, c.get("cena"), c.get("narration", ""), vd, W, H, cam, assets, legenda)
+        tipos.append(tipo)
+        d = round(vd + 0.45, 2)
+        open(f"{pasta}/compositions/{pid}.html", "w").write(h)
+        hosts.append(f'<div id="{pid}" data-composition-id="{pid}" data-composition-src="compositions/{pid}.html" data-start="{t:.2f}" data-duration="{d}" data-track-index="1" data-track-kind="graphics" data-width="{W}" data-height="{H}"></div>')
+        if audio_pat:
+            audios.append(f'<audio id="voz{i}" src="{audio_pat.format(i=i)}" data-start="{t:.2f}" data-duration="{vd:.2f}" data-track-index="3"></audio>')
+        t = round(t + d, 2)
+    os.makedirs(f"{pasta}/assets/bandeiras", exist_ok=True)
+    for a in assets:
+        shutil.copy(f"{AQUI}/geo/bandeiras/{a}.svg", f"{pasta}/assets/bandeiras/{a}.svg")
+    open(f"{pasta}/index.html", "w").write(raiz_html(t, hosts, audios, W, H))
+    json.dump({"$schema": "https://hyperframes.heygen.com/schema/hyperframes.json",
+               "paths": {"blocks": "compositions", "components": "compositions/components", "assets": "assets"}},
+              open(f"{pasta}/hyperframes.json", "w"))
+    return t, marcas, tipos
+
+
+def capa_html(texto, paises_capa, W=1920, H=1080):
+    """capa 1920x1080 (reduzida para 1280x720): texto grande a esquerda, silhueta do pais a direita, marca DUX MUNDI."""
+    pal = str(texto or "").upper().split()
+    meio = max(1, (len(pal) + 1) // 2)
+    l1, l2 = " ".join(pal[:meio]), " ".join(pal[meio:])
+    s1 = fit(l1, 980, 200, k=0.66, minimo=90)
+    s2 = fit(l2, 980, 200, k=0.66, minimo=90) if l2 else 0
+    svgs = []
+    codes = [c for c in (iso(x) for x in (paises_capa or [])) if c][:2]
+    box = (1060, 120, 780, 840)
+    if codes:
+        dados = [contorno_local(c) for c in codes]
+        sx = min(min(box[2] / (b[2] - b[0]), box[3] / (b[3] - b[1])) for _, b in dados[:1])
+        for k, (code, (rings, b)) in enumerate(reversed(list(zip(codes, dados)))):
+            principal = (k == len(codes) - 1)
+            esc_ = sx * (1 if principal else 0.75)
+            w, h = (b[2] - b[0]) * esc_, (b[3] - b[1]) * esc_
+            ox = box[0] + (box[2] - w) / 2 + (0 if principal else -160)
+            oy = box[1] + (box[3] - h) / 2 + (0 if principal else 120)
+            rr = [[((x - b[0]) * esc_ + ox, (y - b[1]) * esc_ + oy) for x, y in r] for r in rings]
+            fill = CORES["vinho"] if principal else "#5a1430"
+            svgs.append(f'<path d="{d_path(rr, mind=1.0)}" fill="{fill}" stroke="#ffffff" stroke-width="{8 if principal else 5}" stroke-linejoin="round"/>')
+    t2 = (f'<div style="position:absolute;left:90px;top:{300 + int(s1 * 1.0)}px;font-family:Montserrat;font-weight:900;font-size:{s2}px;'
+          f'line-height:1;color:{CORES["amarelo"]};white-space:nowrap" data-layout-allow-overflow>{esc(l2)}</div>') if l2 else ""
+    return f"""<!doctype html>
+<html lang="pt-BR"><head><meta charset="UTF-8" /><meta name="viewport" content="width={W}, height={H}" />
+<style>* {{ margin: 0; padding: 0; box-sizing: border-box; }} html, body {{ width: {W}px; height: {H}px; overflow: hidden; background: {OC}; }}</style></head>
+<body>
+  <div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="{W}" data-height="{H}" data-no-timeline style="position:absolute;inset:0;background:{OC}">
+    <div style="position:absolute;inset:0;background:radial-gradient(circle at 74% 50%, #4d0724 0%, {OC} 62%)"></div>
+    <div style="position:absolute;inset:0;background-image:linear-gradient({OC2} 2px, transparent 2px),linear-gradient(90deg, {OC2} 2px, transparent 2px);background-size:120px 120px;opacity:0.6"></div>
+    <svg style="position:absolute;left:0;top:0;width:{W}px;height:{H}px" viewBox="0 0 {W} {H}">{"".join(svgs)}</svg>
+    <div style="position:absolute;left:90px;top:300px;font-family:Montserrat;font-weight:900;font-size:{s1}px;line-height:1;color:#ffffff;white-space:nowrap" data-layout-allow-overflow>{esc(l1)}</div>
+    {t2}
+    <div style="position:absolute;left:94px;top:150px;display:flex;align-items:center;gap:18px">
+      <div style="width:16px;height:64px;background:{CORES["vinho"]}"></div>
+      <div style="font-family:Montserrat;font-weight:800;font-size:46px;letter-spacing:0.28em;color:#ffffff">DUX MUNDI</div>
+    </div>
+  </div>
+</body></html>
+"""
