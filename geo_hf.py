@@ -740,23 +740,27 @@ def capa_html(texto, paises_capa, W=1920, H=1080):
     pal = str(texto or "").upper().split()
     meio = max(1, (len(pal) + 1) // 2)
     l1, l2 = " ".join(pal[:meio]), " ".join(pal[meio:])
-    s1 = fit(l1, 980, 200, k=0.66, minimo=90)
-    s2 = fit(l2, 980, 200, k=0.66, minimo=90) if l2 else 0
+    s1 = fit(l1, 900, 200, k=0.66, minimo=90)
+    s2 = fit(l2, 900, 200, k=0.66, minimo=90) if l2 else 0
     svgs = []
     codes = [c for c in (iso(x) for x in (paises_capa or [])) if c][:2]
-    box = (1060, 120, 780, 840)
+    box = (1110, 120, 740, 840)
     if codes:
-        dados = [contorno_local(c) for c in codes]
-        sx = min(min(box[2] / (b[2] - b[0]), box[3] / (b[3] - b[1])) for _, b in dados[:1])
-        for k, (code, (rings, b)) in enumerate(reversed(list(zip(codes, dados)))):
-            principal = (k == len(codes) - 1)
-            esc_ = sx * (1 if principal else 0.75)
-            w, h = (b[2] - b[0]) * esc_, (b[3] - b[1]) * esc_
-            ox = box[0] + (box[2] - w) / 2 + (0 if principal else -160)
-            oy = box[1] + (box[3] - h) / 2 + (0 if principal else 120)
-            rr = [[((x - b[0]) * esc_ + ox, (y - b[1]) * esc_ + oy) for x, y in r] for r in rings]
-            fill = CORES["vinho"] if principal else "#5a1430"
-            svgs.append(f'<path d="{d_path(rr, mind=1.0)}" fill="{fill}" stroke="#ffffff" stroke-width="{8 if principal else 5}" stroke-linejoin="round"/>')
+        # todos na mesma projecao (centrada no pais principal) e mesma escala: o vizinho aparece no lugar real
+        p0 = paises()[codes[0]]
+        f = laea(p0["lx"], p0["ly"])
+        proj = {c: [[f(lon, lat) for lon, lat in r] for r in paises()[c]["r"]] for c in codes}
+        r0 = proj[codes[0]]
+        ar = [area(r) for r in r0]
+        r0 = [r for r, a in zip(r0, ar) if a >= 0.003 * max(ar)]
+        b = bbox([pt for r in r0 for pt in r])
+        sx = min(box[2] / (b[2] - b[0]), box[3] / (b[3] - b[1]))
+        ox = box[0] + (box[2] - (b[2] - b[0]) * sx) / 2
+        oy = box[1] + (box[3] - (b[3] - b[1]) * sx) / 2
+        for k, c in reversed(list(enumerate(codes))):
+            rr = [[((x - b[0]) * sx + ox, (y - b[1]) * sx + oy) for x, y in r] for r in (r0 if k == 0 else proj[c])]
+            fill = CORES["vinho"] if k == 0 else "#5a1430"
+            svgs.append(f'<path d="{d_path(rr, mind=1.0)}" fill="{fill}" stroke="#ffffff" stroke-width="{8 if k == 0 else 5}" stroke-linejoin="round"/>')
     t2 = (f'<div style="position:absolute;left:90px;top:{300 + int(s1 * 1.0)}px;font-family:Montserrat;font-weight:900;font-size:{s2}px;'
           f'line-height:1;color:{CORES["amarelo"]};white-space:nowrap" data-layout-allow-overflow>{esc(l2)}</div>') if l2 else ""
     return f"""<!doctype html>
