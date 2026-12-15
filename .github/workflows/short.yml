@@ -121,9 +121,10 @@ jobs:
                           w.writerow(["data", "id", "pergunta", "titulo", "fontes", "duracao", "video", "publicar_em"])
                       w.writerow([datetime.date.today().isoformat(), job["id"], job.get("pergunta", ""), job["title"],
                                   "; ".join(job.get("fontes") or []), r.get("duracao"), r.get("url"), r.get("publicar_em") or ""])
-              sh(" && ".join(["cd /tmp/pub", "git init -q -b videos", "git config user.name duxmundi-render",
-                              "git config user.email actions@github.com", "git add -A", "git commit -q -m \"short $(date -u +%FT%TZ)\"",
-                              "git push -q -f https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git videos"]))
+              if [x for x in os.listdir("/tmp/pub") if not x.startswith(".")]:
+                sh(" && ".join(["cd /tmp/pub", "git init -q -b videos", "git config user.name duxmundi-render",
+                                "git config user.email actions@github.com", "git add -A", "git commit -q -m \"short $(date -u +%FT%TZ)\"",
+                                "git push -q -f https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git videos"]))
           dd = lambda s: f"{(s or 0) // 60}:{(s or 0) % 60:02d}"
           nome = "video longo" if KIND == "longo" else "Short"
           if subido:
