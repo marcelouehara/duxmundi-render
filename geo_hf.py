@@ -37,6 +37,21 @@ def paises():
     return _P
 
 
+_E = None
+
+
+def estados():
+    """estados/provincias (Natural Earth 1:50m, dominio publico): BRA, USA, CAN, RUS, CHN, IND, AUS, IDN, ZAF. Codigo ISO 3166-2 (ex.: BR-AC)."""
+    global _E
+    if _E is None:
+        _E = json.load(open(f"{AQUI}/geo/estados.json"))
+    return _E
+
+
+def geo(code):
+    return paises().get(code) or estados()[code]
+
+
 def esc(s, up=False):
     s = str(s or "").strip()
     return html.escape(s.upper() if up else s)
@@ -58,7 +73,7 @@ def cor(nome, i=0):
 
 def iso(c):
     c = str(c or "").strip().upper()
-    return c if c in paises() else None
+    return c if c in paises() or c in estados() else None
 
 
 # ---------------- projecoes ----------------
@@ -109,7 +124,9 @@ _EE = {}
 def proj_ee(code):
     """aneis projetados em Equal Earth + bbox do 'corpo' do pais (sem ilhas pequenas e distantes)."""
     if code not in _EE:
-        rings = [[ee(lon, lat) for lon, lat in r] for r in paises()[code]["r"]]
+        rr = geo(code)["r"]
+        rr = json.loads(rr) if isinstance(rr, str) else rr
+        rings = [[ee(lon, lat) for lon, lat in r] for r in rr]
         ar = [area(r) for r in rings]
         big = max(ar) if ar else 0
         corpo = [r for r, a in zip(rings, ar) if a >= 0.12 * big]
@@ -247,15 +264,41 @@ class Cena:
         g = [f'<path d="{"".join(grade)}" fill="none" stroke="{OC2}" stroke-width="1.2" vector-effect="non-scaling-stroke"/>',
              f'<path d="{"".join(terra)}" fill="{TERRA}" stroke="{BORDA}" stroke-width="{1.4*u:.1f}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>']
         fs = lambda px: px * u * k  # noqa: E731  tamanho em px de tela -> unidades do mapa
-        for i, (code, nome_cor, rot, t) in enumerate(destaques):
+        defs = []
+        for i, dq in enumerate(destaques):
+            code, nome_cor, rot, t = dq[:4]
+            troca = dq[4] if len(dq) > 4 else None  # (nova_cor, t): o territorio muda de dono
             rings, b, _ = proj_ee(code)
             e = s.uid("hl")
-            c = cor(nome_cor, i)
-            g.append(f'<path id="{e}" d="{d_path(rings, mind=mind)}" fill="{c}" stroke="{PAPEL}" stroke-width="{2.5*u:.1f}" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity="0"/>')
+            dp = d_path(rings, mind=mind)
+            if norm(nome_cor) == "disputado":
+                # area disputada: listras vinho/amarelo que andam devagar
+                pid = s.uid("hz")
+                lw = fs(9)
+                defs.append(f'<pattern id="{pid}" patternUnits="userSpaceOnUse" width="{lw*2:.2f}" height="{lw*2:.2f}" patternTransform="rotate(45) translate(0 0)">'
+                            f'<rect width="{lw*2:.2f}" height="{lw*2:.2f}" fill="{CORES["vinho"]}"/><rect width="{lw:.2f}" height="{lw*2:.2f}" fill="{CORES["amarelo"]}"/></pattern>')
+                c = f"url(#{pid})"
+                s.js.append(f'tl.fromTo("#{pid}", {{ attr: {{ patternTransform: "rotate(45) translate(0 0)" }} }}, {{ attr: {{ patternTransform: "rotate(45) translate({lw*2*max(1, int(s.d)):.2f} 0)" }}, duration: {max(1.0, s.d - t):.2f}, ease: "none" }}, {t});')
+            else:
+                c = cor(nome_cor, i)
+            g.append(f'<path id="{e}" d="{dp}" fill="{c}" stroke="{PAPEL}" stroke-width="{2.5*u:.1f}" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity="0"/>')
             s.js.append(f'tl.fromTo("#{e}", {{ opacity: 0 }}, {{ opacity: 1, duration: 0.5, ease: "power2.out" }}, {t});')
             s.js.append(f'tl.fromTo("#{e}", {{ opacity: 1 }}, {{ opacity: 0.82, duration: 0.35, yoyo: true, repeat: 1, ease: "sine.inOut" }}, {t + 0.55});')
+            if troca:
+                nova, tt = troca
+                tt = max(tt, t + 0.9)
+                ef, eo = s.uid("hf"), s.uid("ho")
+                # clarao branco, a cor muda e a fronteira se redesenha em volta
+                g.append(f'<path id="{ef}" d="{dp}" fill="{PAPEL}" opacity="0"/>'
+                         f'<path id="{eo}" d="{dp}" pathLength="1" fill="none" stroke="{CORES["amarelo"]}" stroke-width="{5*u:.1f}" stroke-linejoin="round" vector-effect="non-scaling-stroke" stroke-dasharray="1" stroke-dashoffset="1"/>')
+                s.js.append(f'tl.fromTo("#{ef}", {{ opacity: 0 }}, {{ opacity: 0.9, duration: 0.18, yoyo: true, repeat: 1, ease: "sine.inOut" }}, {tt});')
+                s.js.append(f'tl.to("#{e}", {{ attr: {{ fill: "{cor(nova, i + 1)}" }}, duration: 0.6, ease: "power2.inOut" }}, {tt + 0.15});')
+                s.js.append(f'tl.fromTo("#{eo}", {{ attr: {{ "stroke-dashoffset": 1 }} }}, {{ attr: {{ "stroke-dashoffset": 0 }}, duration: 1.3, ease: "power2.inOut" }}, {tt + 0.1});')
+                s.js.append(f'tl.to("#{eo}", {{ opacity: 0.35, duration: 0.6 }}, {tt + 1.5});')
+        if defs:
+            g.insert(0, "<defs>" + "".join(defs) + "</defs>")
         for code, txt, t, forte in rotulos:
-            p = paises()[code]
+            p = geo(code)
             x, y = ee(p["lx"], p["ly"])
             e = s.uid("rt")
             f = fs(34 if forte else 24)
@@ -271,7 +314,8 @@ class Cena:
                      f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.2f}" fill="{CORES["vinho"]}" stroke="{PAPEL}" stroke-width="{r*0.4:.2f}"/>'
                      f'<text x="{x+dx:.1f}" y="{y:.1f}" dominant-baseline="middle" font-family="{FL}" font-weight="800" font-size="{f:.2f}" fill="{TINTA}" stroke="{PAPEL}" stroke-width="{f*0.25:.2f}" paint-order="stroke">{esc(txt, True)}</text></g>')
             s.js.append(f'tl.fromTo("#{e}", {{ opacity: 0 }}, {{ opacity: 1, duration: 0.3 }}, {t});')
-            s.js.append(f'tl.fromTo("#{e}r", {{ attr: {{ r: {r:.2f} }}, opacity: 1 }}, {{ attr: {{ r: {r*3.2:.2f} }}, opacity: 0, duration: 1.1, ease: "power2.out" }}, {t});')
+            rep_n = max(0, int((s.d - t - 1.2) / 1.8))
+            s.js.append(f'tl.fromTo("#{e}r", {{ attr: {{ r: {r:.2f} }}, opacity: 1 }}, {{ attr: {{ r: {r*3.2:.2f} }}, opacity: 0, duration: 1.1, ease: "power2.out", repeat: {rep_n}, repeatDelay: 0.7 }}, {t});')
         for i, (de, para, rot, t) in enumerate(setas):
             x0, y0 = ee(de[1], de[0])
             x1, y1 = ee(para[1], para[0])
@@ -381,16 +425,19 @@ def coord(v):
 # ---------------- tipos ----------------
 def t_mapa(c, d):
     codes = [x for x in (iso(p) for p in lst(d.get("paises"), 8)) if x]
-    des = [(iso(h.get("pais")), h.get("cor"), h.get("rotulo"), h.get("gatilho")) for h in lst(d.get("destaques"), 4) if isinstance(h, dict)]
+    des = [(iso(h.get("pais")), h.get("cor"), h.get("rotulo"), h.get("gatilho"), h.get("vira") if isinstance(h.get("vira"), dict) else None)
+           for h in lst(d.get("destaques"), 5) if isinstance(h, dict)]
     des = [h for h in des if h[0]]
     pts = []
-    for p in lst(d.get("pontos"), 3):
+    for p in lst(d.get("pontos"), 5):
         lat, lon = coord([p.get("lat"), p.get("lon")])
         pts.append((p.get("nome"), lat, lon, p.get("gatilho")))
     sts = []
-    for st in lst(d.get("setas"), 2):
+    for st in lst(d.get("setas"), 3):
         sts.append((coord(st.get("de")), coord(st.get("para")), st.get("rotulo"), st.get("gatilho")))
     bs = [proj_ee(x)[1] for x in codes + [h[0] for h in des]]
+    # estado sozinho fica pequeno demais: inclui o pais dele no enquadramento
+    bs += [proj_ee(geo(h[0])["pais"])[1] for h in des if h[0] in estados() and geo(h[0]).get("pais") in paises() and not codes]
     bs += [[ee(lon, lat)[0], ee(lon, lat)[1]] * 2 for _, lat, lon, _ in pts]
     for de, pa, _, _ in sts:
         bs += [[*ee(de[1], de[0])] * 2, [*ee(pa[1], pa[0])] * 2]
@@ -400,20 +447,24 @@ def t_mapa(c, d):
     tf = 1.7
     ts = c.seq(len(des) + len(pts) + len(sts), ini=tf)
     k = iter(ts)
-    destaques = [(code, cr, rot, max(tf, c.T(g, next(k)))) for code, cr, rot, g in des]
+    destaques = []
+    for code, cr, rot, g, vira in des:
+        t0 = max(tf, c.T(g, next(k)))
+        troca = (vira.get("cor"), max(t0 + 0.9, c.T(vira.get("gatilho"), t0 + 2.5))) if vira else None
+        destaques.append((code, cr, rot, t0, troca) if troca else (code, cr, rot, t0))
     pontos = [(n, la, lo, max(tf, c.T(g, next(k)))) for n, la, lo, g in pts]
     setas = [(de, pa, r, max(tf, c.T(g, next(k)))) for de, pa, r, g in sts]
     # rotulo dos paises: destacados (forte) e os do enquadramento (fraco), so se cabem na vista
     rot = []
     vistos = set()
-    for code, _, r, t in destaques:
-        rot.append((code, r or paises()[code]["pt"], t + 0.2, True))
+    for code, _, r, t, *_ in destaques:
+        rot.append((code, r or geo(code)["pt"], t + 0.2, True))
         vistos.add(code)
     for code in codes:
         if code not in vistos:
             b = proj_ee(code)[1]
             if (b[2] - b[0]) > alvo[2] * 0.06:
-                rot.append((code, paises()[code]["pt"], tf, False))
+                rot.append((code, geo(code)["pt"], tf, False))
                 vistos.add(code)
     c.mapa(alvo, codes, destaques, pontos, setas, rot)
     c.legenda(d.get("legenda"), max(tf, c.T(d.get("legenda_gatilho"), tf + 0.3)))
@@ -432,7 +483,7 @@ def t_mundo(c, d):
 
 
 def contorno_local(code):
-    p = paises()[code]
+    p = geo(code)
     f = laea(p["lx"], p["ly"])
     rings = [[f(lon, lat) for lon, lat in r] for r in p["r"]]
     ar = [area(r) for r in rings]
@@ -470,7 +521,7 @@ def t_silhueta(c, d):
     oy = box[1] + (box[3] - bh * sx) / 2
     t = c.T(d.get("gatilho"), 0.3)
     desenha(c, rings, sx, ox, oy, b, cor(d.get("cor"), 0), min(t, 0.4), c.uid("sil"))
-    nome = paises()[code]["pt"]
+    nome = geo(code)["pt"]
     e = c.uid("nm")
     if c.vert:
         tx, ty, tw, al = 0, box[1] + box[3] + 190 * u, W, "center"
@@ -506,7 +557,7 @@ def t_comparar(c, d):
         w, h = (bx[2] - bx[0]) * sx, (bx[3] - bx[1]) * sx
         ox, oy = sl[0] + (sl[2] - w) / 2, sl[1] + (sl[3] - h) / 2
         desenha(c, rings, sx, ox, oy, bx, CORES[ORDEM[i]], min(t, 0.3) + 0.5 * i, c.uid("cmp"))
-        nome = paises()[code]["pt"]
+        nome = geo(code)["pt"]
         e = c.uid("cn")
         band = c.bandeira(code)
         y = sl[1] + sl[3] + 20 * u
@@ -534,7 +585,7 @@ def t_bandeiras(c, d):
         else:
             fw = min(480 * u, (W - 300 * u) / n - 60 * u)
             x, y = (W - n * fw - (n - 1) * 80 * u) / 2 + i * (fw + 80 * u), H * 0.26
-        txt = it.get("texto") or paises()[code]["pt"]
+        txt = it.get("texto") or geo(code)["pt"]
         e = c.uid("bd")
         img = f'<img src="{band}" style="width:{fw:.0f}px;height:{fw*0.75:.0f}px;border:{6*u:.0f}px solid {PAPEL};display:block;box-shadow:0 {14*u:.0f}px {30*u:.0f}px rgba(0,0,0,0.45)"/>' if band else ""
         c.front.append(f'<div id="{e}" style="position:absolute;left:{x:.0f}px;top:{y:.0f}px;width:{fw:.0f}px;text-align:center">{img}'
@@ -547,7 +598,9 @@ def t_numero(c, d):
     if not num:
         raise ValueError("numero")
     u, W, H = c.u, c.W, c.H
-    t = c.T(d.get("gatilho"), 0.4)
+    tg = c.T(d.get("gatilho"), 0.4)
+    t = min(tg, 0.6)  # numero entra logo (nada de tela vazia); a contagem termina quando a fala chega nele
+    tr = max(t + 0.05, tg - 1.0)
     code = iso(d.get("pais"))
     band = c.bandeira(code) if code else None
     if band:
@@ -555,12 +608,36 @@ def t_numero(c, d):
         c.front.append(f'<img id="{e}" src="{band}" style="position:absolute;left:{(W - 200*u)/2:.0f}px;top:{H*0.5 - 330*u:.0f}px;width:{200*u:.0f}px;height:{150*u:.0f}px;border:{5*u:.0f}px solid {PAPEL}"/>')
         c.anim(e, max(0, t - 0.3))
     e = c.uid("n")
-    c.front.append(f'<div id="{e}" style="position:absolute;left:0;top:{H*0.5 - 140*u:.0f}px;width:{W}px;text-align:center;font-family:\'{FT}\';font-weight:900;font-size:{fit(num, W - 200*u, 260*u, k=0.62):.0f}px;line-height:1;color:{CORES["amarelo"]}">{esc(num, True)}</div>')
-    c.anim(e, t, "{ opacity: 0, scale: 0.5 }", '{ opacity: 1, scale: 1, duration: 0.6, ease: "back.out(1.6)" }')
+    fs = fit(num, W - 200*u, 260*u, k=0.62)
+    txt = str(num).strip().upper()
+    # contador mecanico: cada digito e uma fita 0-9 que rola ate o valor (so transform, deterministico)
+    ano = re.fullmatch(r"(1[0-9]|20)\d\d", txt) is not None
+    partes, nd = [], 0
+    digitos = [i for i, ch in enumerate(txt) if ch.isdigit()]
+    for i, ch in enumerate(txt):
+        if ch.isdigit() and not (ano and i < 2):
+            v = int(ch)
+            pos = len(digitos) - 1 - digitos.index(i)  # 0 = unidade
+            voltas = 1 + min(pos, 3)
+            fita = "".join(f"<span style='display:block;height:1em'>{k % 10}</span>" for k in range(voltas * 10 + v + 1))
+            ed = f"{e}d{nd}"
+            nd += 1
+            partes.append(f"<span style='display:inline-block;height:1em;line-height:1;overflow:hidden;clip-path:inset(0);vertical-align:top'><span id='{ed}' style='display:block'>{fita}</span></span>")
+            c.js.append(f'tl.fromTo("#{ed}", {{ y: 0 }}, {{ y: "-{voltas * 10 + v}em", duration: {1.1 + 0.15 * min(pos, 3):.2f}, ease: "power3.out" }}, {tr:.2f});')
+        else:
+            partes.append(esc(ch) if ch != " " else "&nbsp;")
+    c.front.append(f'<div id="{e}" style="position:absolute;left:0;top:{H*0.5 - 140*u:.0f}px;width:{W}px;text-align:center;font-family:\'{FT}\';font-weight:900;font-size:{fs:.0f}px;line-height:1;height:1em;color:{CORES["amarelo"]};font-variant-numeric:tabular-nums">{"".join(partes)}</div>')
+    c.anim(e, t, "{ opacity: 0, scale: 0.7 }", '{ opacity: 1, scale: 1, duration: 0.5, ease: "back.out(1.6)" }')
+    # empurrao lento ate o fim da cena e barra que cresce embaixo do numero
+    if c.d > t + 1.8:
+        c.js.append(f'tl.to("#{e}", {{ scale: 1.06, duration: {c.d - t - 0.6:.2f}, ease: "none" }}, {t + 0.6});')
+    eb = c.uid("nbar")
+    c.front.append(f'<div id="{eb}" style="position:absolute;left:{W/2 - 220*u:.0f}px;top:{H*0.5 + 125*u:.0f}px;width:{440*u:.0f}px;height:{8*u:.0f}px;background:{CORES["vinho"]};transform-origin:left center"></div>')
+    c.js.append(f'tl.fromTo("#{eb}", {{ scaleX: 0 }}, {{ scaleX: 1, duration: 1.2, ease: "power2.out" }}, {t + 0.2});')
     leg = d.get("legenda")
     if leg:
         e = c.uid("nl")
-        c.front.append(f'<div id="{e}" style="position:absolute;left:{100*u:.0f}px;top:{H*0.5 + 150*u:.0f}px;width:{W - 200*u:.0f}px;text-align:center;font-family:\'{FL}\';font-weight:800;font-size:{fit(leg, W - 200*u, 54*u, k=0.62):.0f}px;letter-spacing:0.1em;color:{PAPEL}">{esc(leg, True)}</div>')
+        c.front.append(f'<div id="{e}" style="position:absolute;left:{100*u:.0f}px;top:{H*0.5 + 160*u:.0f}px;width:{W - 200*u:.0f}px;text-align:center;font-family:\'{FL}\';font-weight:800;font-size:{fit(leg, W - 200*u, 54*u, k=0.62):.0f}px;letter-spacing:0.1em;color:{PAPEL}">{esc(leg, True)}</div>')
         c.anim(e, t + 0.4)
 
 
@@ -747,9 +824,9 @@ def capa_html(texto, paises_capa, W=1920, H=1080):
     box = (1110, 120, 740, 840)
     if codes:
         # todos na mesma projecao (centrada no pais principal) e mesma escala: o vizinho aparece no lugar real
-        p0 = paises()[codes[0]]
+        p0 = geo(codes[0])
         f = laea(p0["lx"], p0["ly"])
-        proj = {c: [[f(lon, lat) for lon, lat in r] for r in paises()[c]["r"]] for c in codes}
+        proj = {c: [[f(lon, lat) for lon, lat in r] for r in geo(c)["r"]] for c in codes}
         r0 = proj[codes[0]]
         ar = [area(r) for r in r0]
         r0 = [r for r, a in zip(r0, ar) if a >= 0.003 * max(ar)]

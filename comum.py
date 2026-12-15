@@ -69,8 +69,10 @@ def upload(mp4, titulo, descricao, tags, publicar_em=None, thumb=None, en=None):
     meta = {"snippet": {"title": titulo[:100], "description": descricao[:4900], "tags": tags, "categoryId": "27",
                         "defaultLanguage": "pt-BR", "defaultAudioLanguage": "pt-BR"}, "status": status}
     partes = "snippet,status"
-    if en and en.get("title"):
-        meta["localizations"] = {"en": {"title": en["title"][:100], "description": (en.get("description") or "")[:4900]}}
+    # en: {"title", "description"} (formato antigo) ou {"en": {...}, "es": {...}}
+    trad = {"en": en} if en and en.get("title") else {k: v for k, v in (en or {}).items() if isinstance(v, dict) and v.get("title")}
+    if trad:
+        meta["localizations"] = {k: {"title": v["title"][:100], "description": (v.get("description") or "")[:4900]} for k, v in trad.items()}
         partes += ",localizations"
     size = os.path.getsize(mp4)
     req = urllib.request.Request(

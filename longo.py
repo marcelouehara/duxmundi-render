@@ -5,7 +5,7 @@ Tambem gera a faixa de audio em INGLES (mesmo tempo do video, cena a cena) para 
 JOB (env, JSON = client_payload.job): {"id", "title", "youtube_description", "thumb_text", "thumb_paises": [ISO3],
   "hashtags": [], "chapters": [{"title", "first_scene"}], "scenes": [{"narration", "narration_en"?, "cena": {"tipo", ...}}],
   "en": {"title", "description"}?, "fontes": [titulos], "fontes_url": [urls], "pergunta", "publicar_em"?, "teste"?}
-Saida: out/longo.json, out/thumb.jpg, out/longo.mp4, out/faixa_en.mp3.
+Saida: out/longo.json, out/thumb.jpg, out/longo.mp4, out/faixa_en.mp3, out/faixa_es.mp3 (scenes[].narration_es, job.es).
 """
 import json
 import os
@@ -18,6 +18,8 @@ import geo_hf as g
 MAX_CENAS = 56
 AVISO_DESC = "Animações e mapas ilustrativos. Narração baseada em fatos documentados."
 VOZ_EN = os.environ.get("VOZ_EN") or "bf322df2096a46f18c579d0baa36f41d"
+VOZ_ES = os.environ.get("VOZ_ES") or "c87656721dda48a7906f990f036ce76f"  # Fish "Voz Narrador Documental" (15/12/2026)
+LINGUAS = [("en", "narration_en", VOZ_EN), ("es", "narration_es", VOZ_ES)]
 
 job = json.loads(os.environ["JOB"])
 teste = bool(job.get("teste"))
@@ -26,7 +28,8 @@ for p in ("work", "out"):
 PROJ = os.path.abspath("work/proj")
 shutil.rmtree(PROJ, ignore_errors=True)
 os.makedirs(f"{PROJ}/assets/audio", exist_ok=True)
-os.makedirs("work/en", exist_ok=True)
+for lg, _, _ in LINGUAS:
+    os.makedirs(f"work/{lg}", exist_ok=True)
 res = {"id": job["id"], "title": job["title"], "teste": teste}
 
 cenas = job["scenes"][:MAX_CENAS]
@@ -38,14 +41,17 @@ with ThreadPoolExecutor(3) as ex:
     list(ex.map(lambda ic: cm.fish(ic[1]["narration"], f"{PROJ}/assets/audio/f{ic[0]:02d}.mp3"), enumerate(cenas)))
 duracoes = [round(cm.dur(f"{PROJ}/assets/audio/f{i:02d}.mp3"), 2) for i in range(len(cenas))]
 print("voz pt ok", round(sum(duracoes)), "s", flush=True)
-tem_en = all(str(c.get("narration_en") or "").strip() for c in cenas)
-if tem_en:
+# faixas dubladas (extras: se uma falhar, o video sai do mesmo jeito)
+faixas = []
+for lg, campo, voz in LINGUAS:
+    if not all(str(c.get(campo) or "").strip() for c in cenas):
+        continue
     try:
         with ThreadPoolExecutor(3) as ex:
-            list(ex.map(lambda ic: cm.fish(ic[1]["narration_en"], f"work/en/e{ic[0]:02d}.mp3", VOZ_EN), enumerate(cenas)))
-    except SystemExit as e:  # faixa em ingles e extra: sem ela o video sai do mesmo jeito
-        print("voz en falhou:", e, flush=True)
-        tem_en = False
+            list(ex.map(lambda ic: cm.fish(ic[1][campo], f"work/{lg}/e{ic[0]:02d}.mp3", voz), enumerate(cenas)))
+        faixas.append(lg)
+    except SystemExit as e:
+        print(f"voz {lg} falhou:", e, flush=True)
 
 # ---------- cenas ----------
 total, marcas, tipos = g.montar_projeto(PROJ, cenas, duracoes, capitulos)
@@ -56,18 +62,19 @@ cm.mixar("work/anim.mp4", "out/longo.mp4", total)
 res["duracao"] = round(cm.dur("out/longo.mp4"))
 res["capitulos"] = marcas
 
-# ---------- faixa em ingles: cada fala no inicio da cena correspondente, acelerada se nao couber ----------
-if tem_en:
-    inicios = []
-    t = 0.0
-    for i, vd in enumerate(duracoes):
-        if i in capitulos and i > 0:
-            t += g.CARD
-        inicios.append(t)
-        t += vd + 0.45
+# ---------- faixas dubladas: cada fala no inicio da cena correspondente, acelerada se nao couber ----------
+inicios = []
+t = 0.0
+for i, vd in enumerate(duracoes):
+    if i in capitulos and i > 0:
+        t += g.CARD
+    inicios.append(t)
+    t += vd + 0.45
+res["inicios"] = [round(x, 2) for x in inicios]
+for lg in faixas:
     ins, fil, mix = [], [], ""
     for i, (t0, vd) in enumerate(zip(inicios, duracoes)):
-        f = f"work/en/e{i:02d}.mp3"
+        f = f"work/{lg}/e{i:02d}.mp3"
         de = cm.dur(f)
         cabe = vd + 0.35
         fator = min(max(de / cabe, 1.0), 1.5)
@@ -76,13 +83,13 @@ if tem_en:
         fil.append(f"[{i}:a]atempo={fator:.3f},atrim=0:{cabe + 0.1:.2f},adelay={ms}|{ms}[e{i}]")
         mix += f"[e{i}]"
     fil.append(f"{mix}amix=inputs={len(inicios)}:duration=longest:normalize=0,apad,atrim=0:{total:.2f}[voz]")
-    cm.run("ffmpeg", "-y", *ins, "-filter_complex", ";".join(fil), "-map", "[voz]", "-ar", "44100", "work/en_voz.wav")
+    cm.run("ffmpeg", "-y", *ins, "-filter_complex", ";".join(fil), "-map", "[voz]", "-ar", "44100", f"work/{lg}_voz.wav")
     fundo = f"{cm.AQUI}/audio/fundo.mp3"
     fil2 = (f"[1:a]atrim=0:{total + 1},afade=t=in:d=2,afade=t=out:st={max(total - 3, 0):.2f}:d=3,volume=0.10[bed];"
             f"[0:a][bed]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]")
-    cm.run("ffmpeg", "-y", "-i", "work/en_voz.wav", "-stream_loop", "-1", "-i", fundo, "-filter_complex", fil2,
-           "-map", "[a]", "-c:a", "libmp3lame", "-b:a", "192k", "out/faixa_en.mp3")
-    res["faixa_en"] = True
+    cm.run("ffmpeg", "-y", "-i", f"work/{lg}_voz.wav", "-stream_loop", "-1", "-i", fundo, "-filter_complex", fil2,
+           "-map", "[a]", "-c:a", "libmp3lame", "-b:a", "192k", f"out/faixa_{lg}.mp3")
+    res[f"faixa_{lg}"] = True
 
 # ---------- capa ----------
 CAPA = os.path.abspath("work/capa")
@@ -98,16 +105,19 @@ fontes = " | ".join(f"{t} {u}" for t, u in zip(job.get("fontes") or [], job.get(
 descricao = (job["youtube_description"] + "\n\n" + "\n".join(marcas) + "\n\n" + AVISO_DESC
              + ("\n\nFontes: Wikipedia (" + fontes + ")" if fontes else "") + "\n\n" + " ".join("#" + x.replace(" ", "") for x in tags[:5]))
 res["descricao"] = descricao
-en = job.get("en") or {}
-if en.get("title"):
-    en = {"title": en["title"], "description": (en.get("description") or "") + "\n\n" + "\n".join(marcas)}
+# titulo e descricao traduzidos (vao como localizations; o YouTube mostra conforme o idioma de quem assiste)
+trad = {}
+for lg in ("en", "es"):
+    x = job.get(lg) or {}
+    if x.get("title"):
+        trad[lg] = {"title": x["title"], "description": (x.get("description") or "") + "\n\n" + "\n".join(marcas)}
 
 if teste:
     res["url"] = "(teste: nao subiu no YouTube; mp4 nos artefatos do Actions)"
 elif os.environ.get("SEM_UPLOAD"):
     res["url"] = "(local: sem upload)"
 else:
-    res.update(cm.upload("out/longo.mp4", job["title"], descricao, tags, job.get("publicar_em"), "out/thumb.jpg", en))
+    res.update(cm.upload("out/longo.mp4", job["title"], descricao, tags, job.get("publicar_em"), "out/thumb.jpg", trad))
 with open("out/longo.json", "w") as f:
     json.dump(res, f, ensure_ascii=False, indent=1)
 print(json.dumps(res, ensure_ascii=False))

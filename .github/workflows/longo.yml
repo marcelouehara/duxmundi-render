@@ -63,6 +63,7 @@ jobs:
             out/longo.json
             out/thumb.jpg
             out/faixa_en.mp3
+            out/faixa_es.mp3
           if-no-files-found: ignore
 
       # teste: o mp4 fica nos artefatos (7 dias) para assistir
@@ -111,7 +112,7 @@ jobs:
                   sh("cd /tmp/pub && git archive FETCH_HEAD | tar -x -C /tmp/pub && rm -rf .git")
               else:
                   sh("rm -rf /tmp/pub/.git")
-              for a, b in [("res/thumb.jpg", "longo-{id}.jpg"), ("res/faixa_en.mp3", "longo-{id}-en.mp3")]:
+              for a, b in [("res/thumb.jpg", "longo-{id}.jpg"), ("res/faixa_en.mp3", "longo-{id}-en.mp3"), ("res/faixa_es.mp3", "longo-{id}-es.mp3")]:
                   if os.path.exists(a):
                       shutil.copy(a, "/tmp/pub/" + b.format(id=job["id"]))
               if subido:
@@ -135,6 +136,8 @@ jobs:
                   txt += f"\nCapa: {pub}longo-{job['id']}.jpg | capa: {r.get('capa')}"
                   if r.get("faixa_en"):
                       txt += f"\n:flag-us: Faixa em ingles para subir no Studio (Idiomas > Adicionar idioma > Ingles > Audio): {pub}longo-{job['id']}-en.mp3"
+                  if r.get("faixa_es"):
+                      txt += f"\n:flag-es: Faixa em espanhol (Idiomas > Adicionar idioma > Espanhol > Audio): {pub}longo-{job['id']}-es.mp3"
           elif ok and r.get("teste"):
               txt = f":test_tube: *Dux Mundi* {nome} de TESTE pronto: {r['title']} ({dd(r.get('duracao'))} min). mp4 nos artefatos: {os.environ['RUN_URL']}"
           else:
