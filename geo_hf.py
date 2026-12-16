@@ -7,7 +7,7 @@ Lambert azimutal de area igual centrada no pais em silhueta/comparar (forma e ta
 Bandeiras: flag-icons (MIT) em geo/bandeiras.
 A camera de uma cena de mapa parte de onde a cena de mapa anterior terminou (voo continuo).
 O tempo de cada elemento vem do "gatilho" (trecho da fala), como no Futebol Raiz.
-Tipos: mapa, mundo, silhueta, comparar, bandeiras, numero, linha_do_tempo, titulo, citacao, espaco. Erro em qualquer cena vira "titulo".
+Tipos: mapa, mundo, silhueta, comparar, bandeiras, numero, linha_do_tempo, titulo, citacao, espaco, icones, grafico, versus. Erro em qualquer cena vira "titulo".
 """
 import html
 import json
@@ -38,8 +38,28 @@ if MARCA == "dustlight":
     FRACO, BRILHO, VIZINHO = "#7a6a52", "#5a3a10", "#6b4a1c"
     NOME_MARCA, TXT_CAP = "DUSTLIGHT FILMS", "CHAPTER"
     FT, FL = "Playfair Display", "Montserrat"
+if MARCA == "bvamr":
+    # Bem-vindo ao Mundo Real: caderno/Paint. Fundo creme com pauta azul e margem vermelha, traco preto grosso, cores chapadas.
+    # "amarelo" e a cor de destaque de numero/titulo (aqui azul, para ler no fundo claro); o amarelo de verdade e "rosa".
+    OC, OC2, TERRA, BORDA, PAPEL, TINTA = "#fbf3e2", "#d6e4f0", "#fffdf7", "#1b1b1b", "#ffffff", "#1b1b1b"
+    CORES = {"vinho": "#e63946", "amarelo": "#2b6cd4", "rosa": "#ffb703", "roxo": "#2a9d5c", "claro": "#f4842d",
+             "terracota": "#e63946", "mostarda": "#2b6cd4", "verde": "#2a9d5c", "azul": "#2b6cd4",
+             "vermelho": "#e63946", "laranja": "#f4842d", "amarelo_real": "#ffb703"}
+    FRACO, BRILHO, VIZINHO = "#8a8170", "#f6e3b4", "#f4a3a8"
+    NOME_MARCA, TXT_CAP = "BEM-VINDO AO MUNDO REAL", "CAPÍTULO"
+    FT, FL = "Nunito", "Nunito"
+TEXTO = TINTA if MARCA == "bvamr" else PAPEL  # texto direto sobre o fundo
 ORDEM = ["vinho", "amarelo", "rosa", "roxo", "claro"]
 CARD = 3.0
+
+
+def fundo_css(u):
+    """fundo de cena: grade escura (Dux Mundi/Dustlight) ou folha de caderno (BVAMR)."""
+    if MARCA == "bvamr":
+        return (f"background:{OC};background-image:linear-gradient(90deg, transparent {150*u:.0f}px, #f2a7a7 {150*u:.0f}px, #f2a7a7 {154*u:.0f}px, transparent {154*u:.0f}px),"
+                f"linear-gradient({OC2} 2px, transparent 2px);background-size:100% 100%, 100% {64*u:.0f}px")
+    return (f"background:{OC};background-image:linear-gradient({OC2} 2px, transparent 2px),linear-gradient(90deg, {OC2} 2px, transparent 2px);"
+            f"background-size:{120*u:.0f}px {120*u:.0f}px;background-position:center center")
 
 _P = None
 
@@ -404,14 +424,13 @@ class Cena:
 
     # ---------- html ----------
     def html(s, fundo=True):
-        grade = "" if not fundo else (f'<div style="position:absolute;inset:0;background:{OC};background-image:linear-gradient({OC2} 2px, transparent 2px),linear-gradient(90deg, {OC2} 2px, transparent 2px);'
-                                       f'background-size:{120*s.u:.0f}px {120*s.u:.0f}px;background-position:center center"></div>')
+        grade = "" if not fundo else f'<div style="position:absolute;inset:0;{fundo_css(s.u)}"></div>'
         body = "\n    ".join(([grade] if grade else []) + s.back + s.front)
         return f"""<template>
   <style>#root {{ position: absolute; inset: 0; background: {OC}; overflow: hidden; }}</style>
   <div id="root" data-composition-id="{s.p}" data-width="{s.W}" data-height="{s.H}">
     {body}
-    <div style="position:absolute;inset:0;box-shadow:inset 0 0 {220*s.u:.0f}px rgba(5,12,20,0.55);pointer-events:none" data-layout-ignore></div>
+    {"" if MARCA == "bvamr" else f'<div style="position:absolute;inset:0;box-shadow:inset 0 0 {220*s.u:.0f}px rgba(5,12,20,0.55);pointer-events:none" data-layout-ignore></div>'}
   </div>
   <script>
     const tl = gsap.timeline({{ paused: true }});
@@ -548,7 +567,7 @@ def t_silhueta(c, d):
     band = c.bandeira(code)
     bimg = f'<img src="{band}" style="width:{150*u:.0f}px;height:{112*u:.0f}px;border:{4*u:.0f}px solid {PAPEL};display:block;margin:{"0 auto" if c.vert else "0"} {20*u:.0f}px"/>' if band else ""
     c.front.append(f'<div id="{e}" style="position:absolute;left:{tx:.0f}px;top:{ty - (150*u if c.vert else 0):.0f}px;width:{tw:.0f}px;text-align:{al}">{bimg}'
-                   f'<div style="font-family:\'{FL}\';font-weight:800;font-size:{fit(nome, tw, 64*u, k=0.62):.0f}px;letter-spacing:0.12em;color:{PAPEL}">{esc(nome, True)}</div></div>')
+                   f'<div style="font-family:\'{FL}\';font-weight:800;font-size:{fit(nome, tw, 64*u, k=0.62):.0f}px;letter-spacing:0.12em;color:{TEXTO}">{esc(nome, True)}</div></div>')
     c.anim(e, 1.0)
     if num:
         e = c.uid("num")
@@ -581,7 +600,7 @@ def t_comparar(c, d):
         y = sl[1] + sl[3] + 20 * u
         bimg = f'<img src="{band}" style="width:{72*u:.0f}px;height:{54*u:.0f}px;border:{3*u:.0f}px solid {PAPEL};vertical-align:middle;margin-right:{16*u:.0f}px"/>' if band else ""
         c.front.append(f'<div id="{e}" style="position:absolute;left:{sl[0]:.0f}px;top:{y:.0f}px;width:{sl[2]:.0f}px;text-align:center;white-space:nowrap">{bimg}'
-                       f'<span style="vertical-align:middle;font-family:\'{FL}\';font-weight:800;font-size:{fit(nome, sl[2] - 120*u, 50*u, k=0.66):.0f}px;letter-spacing:0.1em;color:{PAPEL}">{esc(nome, True)}</span></div>')
+                       f'<span style="vertical-align:middle;font-family:\'{FL}\';font-weight:800;font-size:{fit(nome, sl[2] - 120*u, 50*u, k=0.66):.0f}px;letter-spacing:0.1em;color:{TEXTO}">{esc(nome, True)}</span></div>')
         c.anim(e, 1.2 + 0.5 * i)
     c.legenda(d.get("legenda"), 2.4)
 
@@ -607,7 +626,7 @@ def t_bandeiras(c, d):
         e = c.uid("bd")
         img = f'<img src="{band}" style="width:{fw:.0f}px;height:{fw*0.75:.0f}px;border:{6*u:.0f}px solid {PAPEL};display:block;box-shadow:0 {14*u:.0f}px {30*u:.0f}px rgba(0,0,0,0.45)"/>' if band else ""
         c.front.append(f'<div id="{e}" style="position:absolute;left:{x:.0f}px;top:{y:.0f}px;width:{fw:.0f}px;text-align:center">{img}'
-                       f'<div style="margin-top:{22*u:.0f}px;font-family:\'{FL}\';font-weight:800;font-size:{fit(txt, fw, 44*u, k=0.62):.0f}px;letter-spacing:0.08em;color:{PAPEL}">{esc(txt, True)}</div></div>')
+                       f'<div style="margin-top:{22*u:.0f}px;font-family:\'{FL}\';font-weight:800;font-size:{fit(txt, fw, 44*u, k=0.62):.0f}px;letter-spacing:0.08em;color:{TEXTO}">{esc(txt, True)}</div></div>')
         c.anim(e, tt, "{ opacity: 0, y: 60, rotation: -4 }", '{ opacity: 1, y: 0, rotation: 0, duration: 0.55, ease: "back.out(1.5)" }')
 
 
@@ -655,7 +674,7 @@ def t_numero(c, d):
     leg = d.get("legenda")
     if leg:
         e = c.uid("nl")
-        c.front.append(f'<div id="{e}" style="position:absolute;left:{100*u:.0f}px;top:{H*0.5 + 160*u:.0f}px;width:{W - 200*u:.0f}px;text-align:center;font-family:\'{FL}\';font-weight:800;font-size:{fit(leg, W - 200*u, 54*u, k=0.62):.0f}px;letter-spacing:0.1em;color:{PAPEL}">{esc(leg, True)}</div>')
+        c.front.append(f'<div id="{e}" style="position:absolute;left:{100*u:.0f}px;top:{H*0.5 + 160*u:.0f}px;width:{W - 200*u:.0f}px;text-align:center;font-family:\'{FL}\';font-weight:800;font-size:{fit(leg, W - 200*u, 54*u, k=0.62):.0f}px;letter-spacing:0.1em;color:{TEXTO}">{esc(leg, True)}</div>')
         c.anim(e, t + 0.4)
 
 
@@ -668,26 +687,26 @@ def t_linha(c, d):
     ts = c.seq(n, ini=0.4)
     if c.vert:
         x0 = 220 * u
-        c.back.append(f'<div id="{c.p}-eixo" style="position:absolute;left:{x0:.0f}px;top:{H*0.27:.0f}px;width:{8*u:.0f}px;height:{H*0.55:.0f}px;background:{PAPEL};transform-origin:top center"></div>')
+        c.back.append(f'<div id="{c.p}-eixo" style="position:absolute;left:{x0:.0f}px;top:{H*0.27:.0f}px;width:{8*u:.0f}px;height:{H*0.55:.0f}px;background:{TEXTO};transform-origin:top center"></div>')
         c.js.append(f'tl.fromTo("#{c.p}-eixo", {{ scaleY: 0 }}, {{ scaleY: 1, duration: 0.8, ease: "power2.inOut" }}, 0.1);')
     else:
-        c.back.append(f'<div id="{c.p}-eixo" style="position:absolute;left:{160*u:.0f}px;top:{H*0.5:.0f}px;width:{W - 320*u:.0f}px;height:{8*u:.0f}px;background:{PAPEL};transform-origin:left center"></div>')
+        c.back.append(f'<div id="{c.p}-eixo" style="position:absolute;left:{160*u:.0f}px;top:{H*0.5:.0f}px;width:{W - 320*u:.0f}px;height:{8*u:.0f}px;background:{TEXTO};transform-origin:left center"></div>')
         c.js.append(f'tl.fromTo("#{c.p}-eixo", {{ scaleX: 0 }}, {{ scaleX: 1, duration: 0.8, ease: "power2.inOut" }}, 0.1);')
     for i, (it, tt) in enumerate(zip(its, ts)):
         e = c.uid("ano")
         ano, leg = str(it.get("ano") or ""), str(it.get("legenda") or "")
-        dot = f'<div style="width:{40*u:.0f}px;height:{40*u:.0f}px;border-radius:50%;background:{CORES[ORDEM[i % 5]]};border:{6*u:.0f}px solid {PAPEL};{"" if c.vert else "margin:0 auto;"}"></div>'
+        dot = f'<div style="width:{40*u:.0f}px;height:{40*u:.0f}px;border-radius:50%;background:{CORES[ORDEM[i % 5]]};border:{6*u:.0f}px solid {TEXTO};{"" if c.vert else "margin:0 auto;"}"></div>'
         if c.vert:
             y = H * 0.27 + (H * 0.55) * (i + 0.5) / n - 60 * u
             c.front.append(f'<div id="{e}" style="position:absolute;left:{x0 - 16*u:.0f}px;top:{y:.0f}px;display:flex;align-items:center;gap:{30*u:.0f}px">{dot}'
                            f'<div><div style="font-family:\'{FT}\';font-weight:900;font-size:{100*u:.0f}px;line-height:1;color:{CORES["amarelo"]}">{esc(ano)}</div>'
-                           f'<div style="font-family:\'{FL}\';font-weight:800;font-size:{fit(leg, W - 420*u, 44*u, k=0.62):.0f}px;color:{PAPEL};letter-spacing:0.06em">{esc(leg, True)}</div></div></div>')
+                           f'<div style="font-family:\'{FL}\';font-weight:800;font-size:{fit(leg, W - 420*u, 44*u, k=0.62):.0f}px;color:{TEXTO};letter-spacing:0.06em">{esc(leg, True)}</div></div></div>')
         else:
             w = (W - 320 * u) / n
             x = 160 * u + i * w
             c.front.append(f'<div id="{e}" style="position:absolute;left:{x:.0f}px;top:{H*0.5 - 16*u:.0f}px;width:{w:.0f}px;text-align:center">{dot}'
                            f'<div style="margin-top:{24*u:.0f}px;font-family:\'{FT}\';font-weight:900;font-size:{fit(ano, w, 110*u, k=0.6):.0f}px;line-height:1;color:{CORES["amarelo"]}">{esc(ano)}</div>'
-                           f'<div style="margin-top:{10*u:.0f}px;font-family:\'{FL}\';font-weight:800;font-size:{fit(leg, w - 30*u, 38*u, k=0.62):.0f}px;color:{PAPEL};letter-spacing:0.06em">{esc(leg, True)}</div></div>')
+                           f'<div style="margin-top:{10*u:.0f}px;font-family:\'{FL}\';font-weight:800;font-size:{fit(leg, w - 30*u, 38*u, k=0.62):.0f}px;color:{TEXTO};letter-spacing:0.06em">{esc(leg, True)}</div></div>')
         c.anim(e, c.T(it.get("gatilho"), tt) if i else min(0.6, c.T(it.get("gatilho"), tt)))
 
 
@@ -702,7 +721,7 @@ def t_titulo(c, d):
         fs = fit(txt, W - 240 * u, (150 if i == 0 else 110) * u, k=0.6)
         y = H / 2 - (n * 170 * u) / 2 + i * 190 * u
         e = c.uid("tt")
-        col = PAPEL if i == 0 else CORES["amarelo"]
+        col = TEXTO if i == 0 else CORES["amarelo"]
         c.front.append(f'<div id="{e}" style="position:absolute;left:{120*u:.0f}px;top:{y:.0f}px;width:{W - 240*u:.0f}px;text-align:center;font-family:\'{FT}\';font-weight:900;font-size:{fs:.0f}px;line-height:1.05;color:{col}">{esc(txt)}</div>')
         c.anim(e, 0.2 if i == 0 else c.T(l.get("gatilho"), 0.9), "{ opacity: 0, y: 50 }")
 
@@ -779,7 +798,7 @@ def t_espaco(c, d):
         ge = f"{e}c{i}"
         g.append(f'<g id="{ge}">{brilho}<circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" fill="url(#{gid})"/>{anel}'
                  f'<text x="{x:.1f}" y="{y + r + 56 * u:.1f}" text-anchor="middle" font-family="{FL}" font-weight="800" font-size="{34 * u:.1f}" letter-spacing="{4 * u:.1f}" fill="{PAPEL}">{esc(rot, True)}</text></g>')
-        c.js.append(f'tl.fromTo("#{ge}", {{ opacity: 0, scale: 0.6, transformOrigin: "{x:.0f}px {y:.0f}px" }}, {{ opacity: 1, scale: 1, duration: 0.7, ease: "back.out(1.4)" }}, {t0 + 0.25 * i:.2f});')
+        c.js.append(f'tl.fromTo("#{ge}", {{ opacity: 0, scale: 0.6, svgOrigin: "{x:.0f} {y:.0f}" }}, {{ opacity: 1, scale: 1, duration: 0.7, ease: "back.out(1.4)" }}, {t0 + 0.25 * i:.2f});')
         pos[i] = (x, y, r)
     # rota da nave
     modo = norm(d.get("rota") or ("ida" if n > 1 else "orbita")).replace(" ", "_")
@@ -829,9 +848,181 @@ def t_espaco(c, d):
     c.legenda(d.get("legenda"), c.T(d.get("gatilho_legenda"), min(t0 + 1.2, c.d - 1.2)))
 
 
+_IC = None
+
+
+def icones_db():
+    global _IC
+    if _IC is None:
+        _IC = json.load(open(f"{AQUI}/geo/icones.json"))
+    return _IC
+
+
+def icone_svg(nome, x, y, tam, cor_traco=None, sw=2.0):
+    """icone Tabler (MIT) centrado em (x, y), lado tam; nome desconhecido vira ponto de interrogacao."""
+    db = icones_db()
+    k = norm(nome).replace(" ", "_")
+    inner = db.get(k) or db.get(k.rstrip("s")) or db["pergunta"]
+    esc_ = tam / 24
+    return (f'<g transform="translate({x - tam / 2:.1f} {y - tam / 2:.1f}) scale({esc_:.3f})" fill="none" stroke="{cor_traco or TINTA}" '
+            f'stroke-width="{sw}" stroke-linecap="round" stroke-linejoin="round">{inner}</g>')
+
+
+def _bolha(c, e, x, y, r, cor_fundo, nome, rotulo, t, rot_fs=None, rot_dy=None):
+    """circulo chapado com traco grosso + icone + rotulo; entra com pulo e fica balancando devagar."""
+    u = c.u
+    sw = 7 * u
+    fs = rot_fs or fit(rotulo or "", r * 3.2, 46 * u, k=0.6)
+    lbl = (f'<text x="{x:.1f}" y="{y + (rot_dy or r + 62 * u):.1f}" text-anchor="middle" font-family="{FT}" font-weight="900" font-size="{fs:.1f}" fill="{TEXTO}">{esc(rotulo, True)}</text>'
+           if rotulo else "")
+    g = (f'<g id="{e}"><circle cx="{x + 8 * u:.1f}" cy="{y + 10 * u:.1f}" r="{r:.1f}" fill="{TINTA}" opacity="0.18"/>'
+         f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" fill="{cor_fundo}" stroke="{TINTA}" stroke-width="{sw:.1f}"/>'
+         f'{icone_svg(nome, x, y, r * 1.15, TINTA, 2.1)}{lbl}</g>')
+    c.js.append(f'tl.fromTo("#{e}", {{ opacity: 0, scale: 0.3, rotation: -12, svgOrigin: "{x:.0f} {y:.0f}" }}, '
+                f'{{ opacity: 1, scale: 1, rotation: 0, duration: 0.6, ease: "back.out(2)" }}, {t:.2f});')
+    rep = max(1, int((c.d - t - 0.8) / 1.6))
+    c.js.append(f'tl.to("#{e}", {{ rotation: 3, duration: 0.8, yoyo: true, repeat: {rep}, ease: "sine.inOut", svgOrigin: "{x:.0f} {y:.0f}" }}, {t + 0.6:.2f});')
+    return g
+
+
+def _svg(c, e, corpo):
+    c.back.append(f'<svg id="{e}" style="position:absolute;left:0;top:0;width:{c.W}px;height:{c.H}px" viewBox="0 0 {c.W} {c.H}">{corpo}</svg>')
+
+
+def t_icones(c, d):
+    """1 a 4 icones em sequencia (um processo, causa e efeito, ingredientes). Com setas entre eles se for processo."""
+    its = [x if isinstance(x, dict) else {"icone": x} for x in lst(d.get("itens"), 4)]
+    if not its:
+        raise ValueError("icones")
+    u, W, H = c.u, c.W, c.H
+    n = len(its)
+    ts = c.seq(n, ini=0.3, fim=max(0.8, c.d - 3.0))
+    e = c.uid("ic")
+    partes = []
+    cores = [CORES["rosa"], CORES["vinho"], CORES["amarelo"], CORES["roxo"], CORES["claro"]]
+    if n == 1:
+        it = its[0]
+        x, y, r = W / 2, H * 0.44, 230 * u
+        t = c.T(it.get("gatilho"), 0.3)
+        raios = "".join(f'<line x1="{x + math.cos(a) * r * 1.25:.1f}" y1="{y + math.sin(a) * r * 1.25:.1f}" x2="{x + math.cos(a) * r * 1.55:.1f}" y2="{y + math.sin(a) * r * 1.55:.1f}" '
+                        f'stroke="{TINTA}" stroke-width="{9 * u:.1f}" stroke-linecap="round"/>' for a in [k * math.pi / 6 for k in range(12)])
+        partes.append(f'<g id="{e}r">{raios}</g>')
+        c.js.append(f'tl.fromTo("#{e}r", {{ opacity: 0, scale: 0.6, svgOrigin: "{x:.0f} {y:.0f}" }}, {{ opacity: 1, scale: 1, duration: 0.5, ease: "back.out(2)" }}, {t + 0.3:.2f});')
+        c.js.append(f'tl.to("#{e}r", {{ rotation: 30, duration: {max(1, c.d - t - 0.8):.2f}, ease: "none", svgOrigin: "{x:.0f} {y:.0f}" }}, {t + 0.8:.2f});')
+        partes.append(_bolha(c, f"{e}0", x, y, r, cor(it.get("cor"), 2) if it.get("cor") else CORES["rosa"], it.get("icone"), it.get("rotulo"), t, 64 * u, r * 1.55 + 80 * u))
+    else:
+        larg = W * 0.8 / n
+        r = min(170 * u, larg * 0.34)
+        pos = [(W * 0.1 + larg * (i + 0.5), H * 0.44) for i in range(n)]
+        tempos = [max(0.2, c.T(it.get("gatilho"), tt)) for it, tt in zip(its, ts)]
+        for i in range(1, n):
+            tempos[i] = max(tempos[i], tempos[i - 1] + 0.5)
+        setas = d.get("setas", True) is not False
+        for i, (it, (x, y), t) in enumerate(zip(its, pos, tempos)):
+            if setas and i > 0:
+                x0, x1 = pos[i - 1][0] + r + 22 * u, x - r - 30 * u
+                if x1 > x0 + 20 * u:
+                    ea = f"{e}a{i}"
+                    my = y - 40 * u
+                    h = 26 * u
+                    partes.append(f'<path id="{ea}" d="M{x0:.1f} {y:.1f} Q{(x0 + x1) / 2:.1f} {my:.1f} {x1:.1f} {y:.1f}" pathLength="1" fill="none" stroke="{TINTA}" stroke-width="{8 * u:.1f}" stroke-linecap="round" stroke-dasharray="1" stroke-dashoffset="1"/>'
+                                  f'<path id="{ea}h" d="M{x1 - h:.1f} {y - h * 0.8:.1f} L{x1 + 4 * u:.1f} {y:.1f} L{x1 - h:.1f} {y + h * 0.8:.1f}" fill="none" stroke="{TINTA}" stroke-width="{8 * u:.1f}" stroke-linecap="round" stroke-linejoin="round" opacity="0"/>')
+                    c.js.append(f'tl.to("#{ea}", {{ strokeDashoffset: 0, duration: 0.45, ease: "power2.inOut" }}, {max(0, t - 0.45):.2f});')
+                    c.js.append(f'tl.to("#{ea}h", {{ opacity: 1, duration: 0.1 }}, {t:.2f});')
+            cf = cor(it.get("cor"), i) if it.get("cor") else cores[i % len(cores)]
+            partes.append(_bolha(c, f"{e}{i}", x, y, r, cf, it.get("icone"), it.get("rotulo"), t))
+    _svg(c, e, "".join(partes))
+    c.legenda(d.get("legenda"), max(0.6, c.T(d.get("gatilho_legenda"), min(c.d - 1.5, 1.6))))
+
+
+def _num(v):
+    try:
+        return float(str(v).replace(".", "").replace(",", ".")) if isinstance(v, str) else float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def t_grafico(c, d):
+    """barras que crescem (comparar quantidades) ou linha que sobe (crescimento ao longo do tempo)."""
+    its = [x for x in lst(d.get("itens"), 6) if isinstance(x, dict) and _num(x.get("valor")) is not None]
+    if len(its) < 2:
+        raise ValueError("grafico")
+    u, W, H = c.u, c.W, c.H
+    vals = [_num(x["valor"]) for x in its]
+    vmax = max(vals) or 1
+    n = len(its)
+    t0 = c.T(d.get("gatilho"), 0.4)
+    e = c.uid("gr")
+    x0, x1, yb, hmax = W * 0.16, W * 0.84, H * 0.74, H * 0.48
+    sw = 7 * u
+    partes = [f'<line id="{e}b" x1="{x0 - 30 * u:.1f}" y1="{yb:.1f}" x2="{x1 + 30 * u:.1f}" y2="{yb:.1f}" stroke="{TINTA}" stroke-width="{sw:.1f}" stroke-linecap="round"/>']
+    c.js.append(f'tl.fromTo("#{e}b", {{ opacity: 0 }}, {{ opacity: 1, duration: 0.3 }}, {max(0, t0 - 0.2):.2f});')
+    passo = (x1 - x0) / n
+    modo = norm(d.get("modo") or "barras")
+    fs = fit(max((str(x.get("rotulo") or "") for x in its), key=len), passo * 0.95, 40 * u, k=0.6)
+    pts = []
+    for i, (it, v) in enumerate(zip(its, vals)):
+        cx = x0 + passo * (i + 0.5)
+        h = max(8 * u, hmax * v / vmax)
+        t = t0 + 0.35 * i
+        txt = it.get("texto") or str(it.get("valor"))
+        partes.append(f'<text x="{cx:.1f}" y="{yb + 56 * u:.1f}" text-anchor="middle" font-family="{FT}" font-weight="900" font-size="{fs:.1f}" fill="{TEXTO}">{esc(it.get("rotulo"), True)}</text>')
+        if modo == "linha":
+            pts.append((cx, yb - h, txt, t))
+            continue
+        eb = f"{e}r{i}"
+        bw = passo * 0.55
+        cf = cor(it.get("cor"), i) if it.get("cor") else [CORES["amarelo"], CORES["vinho"], CORES["rosa"], CORES["roxo"], CORES["claro"]][i % 5]
+        partes.append(f'<rect id="{eb}" x="{cx - bw / 2:.1f}" y="{yb - h:.1f}" width="{bw:.1f}" height="{h:.1f}" fill="{cf}" stroke="{TINTA}" stroke-width="{sw:.1f}" stroke-linejoin="round"/>'
+                      f'<text id="{eb}t" x="{cx:.1f}" y="{yb - h - 26 * u:.1f}" text-anchor="middle" font-family="{FT}" font-weight="900" font-size="{52 * u:.1f}" fill="{CORES["amarelo"]}" opacity="0">{esc(txt, True)}</text>')
+        c.js.append(f'tl.fromTo("#{eb}", {{ scaleY: 0, transformOrigin: "50% 100%" }}, {{ scaleY: 1, duration: 0.8, ease: "back.out(1.3)" }}, {t:.2f});')
+        c.js.append(f'tl.fromTo("#{eb}t", {{ opacity: 0, y: 20 }}, {{ opacity: 1, y: 0, duration: 0.3 }}, {t + 0.6:.2f});')
+    if modo == "linha":
+        dd = "M" + " L".join(f"{x:.1f} {y:.1f}" for x, y, _, _ in pts)
+        partes.append(f'<path id="{e}l" d="{dd}" pathLength="1" fill="none" stroke="{CORES["vinho"]}" stroke-width="{12 * u:.1f}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1" stroke-dashoffset="1"/>')
+        c.js.append(f'tl.to("#{e}l", {{ strokeDashoffset: 0, duration: {0.35 * n + 0.4:.2f}, ease: "none" }}, {t0:.2f});')
+        for i, (x, y, txt, t) in enumerate(pts):
+            partes.append(f'<g id="{e}p{i}" opacity="0"><circle cx="{x:.1f}" cy="{y:.1f}" r="{16 * u:.1f}" fill="{CORES["rosa"]}" stroke="{TINTA}" stroke-width="{6 * u:.1f}"/>'
+                          f'<text x="{x:.1f}" y="{y - 36 * u:.1f}" text-anchor="middle" font-family="{FT}" font-weight="900" font-size="{46 * u:.1f}" fill="{CORES["amarelo"]}">{esc(txt, True)}</text></g>')
+            c.js.append(f'tl.fromTo("#{e}p{i}", {{ opacity: 0, scale: 0.4, svgOrigin: "{x:.0f} {y:.0f}" }}, {{ opacity: 1, scale: 1, duration: 0.35, ease: "back.out(2)" }}, {t + 0.3:.2f});')
+    _svg(c, e, "".join(partes))
+    tit = d.get("titulo") or d.get("legenda")
+    if tit:
+        et = c.uid("grt")
+        c.front.append(f'<div id="{et}" style="position:absolute;left:0;top:{H * 0.1:.0f}px;width:{W}px;text-align:center;font-family:\'{FT}\';font-weight:900;'
+                       f'font-size:{fit(tit, W - 300 * u, 70 * u, k=0.58):.0f}px;color:{TEXTO}">{esc(tit, True)}</div>')
+        c.anim(et, max(0, t0 - 0.3))
+
+
+def t_versus(c, d):
+    """duas coisas lado a lado (o que muda de uma para a outra): icone, rotulo e valor de cada lado, VS no meio."""
+    a, b = d.get("a"), d.get("b")
+    if not (isinstance(a, dict) and isinstance(b, dict)):
+        raise ValueError("versus")
+    u, W, H = c.u, c.W, c.H
+    t0 = c.T(d.get("gatilho"), 0.3)
+    tb = max(t0 + 0.8, c.T(d.get("gatilho_b") or b.get("gatilho"), t0 + 1.6))
+    e = c.uid("vs")
+    r = 190 * u
+    partes = []
+    for k, (lado, x, t, cf) in enumerate([(a, W * 0.28, t0, CORES["rosa"]), (b, W * 0.72, tb, CORES["amarelo"])]):
+        partes.append(_bolha(c, f"{e}{k}", x, H * 0.42, r, cor(lado.get("cor"), k) if lado.get("cor") else cf, lado.get("icone"), lado.get("rotulo"), t))
+        if lado.get("valor"):
+            ev = f"{e}v{k}"
+            partes.append(f'<text id="{ev}" x="{x:.1f}" y="{H * 0.42 + r + 175 * u:.1f}" text-anchor="middle" font-family="{FT}" font-weight="900" font-size="{fit(lado["valor"], W * 0.36, 90 * u, k=0.6):.1f}" '
+                          f'fill="{CORES["vinho"]}" opacity="0">{esc(lado["valor"], True)}</text>')
+            c.js.append(f'tl.fromTo("#{ev}", {{ opacity: 0, y: 30 }}, {{ opacity: 1, y: 0, duration: 0.4, ease: "back.out(2)" }}, {t + 0.5:.2f});')
+    partes.append(f'<text id="{e}x" x="{W / 2:.1f}" y="{H * 0.42 + 40 * u:.1f}" text-anchor="middle" font-family="{FT}" font-weight="900" font-size="{120 * u:.1f}" fill="{CORES["vinho"]}" '
+                  f'stroke="{TINTA}" stroke-width="{5 * u:.1f}" paint-order="stroke" opacity="0">VS</text>')
+    c.js.append(f'tl.fromTo("#{e}x", {{ opacity: 0, scale: 2.2, svgOrigin: "{W / 2:.0f} {H * 0.42:.0f}" }}, {{ opacity: 1, scale: 1, duration: 0.4, ease: "back.out(2)" }}, {(t0 + tb) / 2:.2f});')
+    _svg(c, e, "".join(partes))
+    c.legenda(d.get("legenda"), max(tb + 0.6, c.T(d.get("gatilho_legenda"), tb + 1.0)))
+
+
 TIPOS = {"mapa": t_mapa, "mundo": t_mundo, "silhueta": t_silhueta, "comparar": t_comparar, "bandeiras": t_bandeiras,
-         "numero": t_numero, "linha_do_tempo": t_linha, "titulo": t_titulo, "citacao": t_citacao, "espaco": t_espaco}
-ALIAS = {"linha": "linha_do_tempo", "bandeira": "bandeiras", "comparacao": "comparar", "mapa_mundi": "mundo", "frase": "citacao", "space": "espaco", "orbita": "espaco"}
+         "numero": t_numero, "linha_do_tempo": t_linha, "titulo": t_titulo, "citacao": t_citacao, "espaco": t_espaco,
+         "icones": t_icones, "grafico": t_grafico, "versus": t_versus}
+ALIAS = {"linha": "linha_do_tempo", "bandeira": "bandeiras", "comparacao": "comparar", "mapa_mundi": "mundo", "frase": "citacao", "space": "espaco", "orbita": "espaco", "icone": "icones", "processo": "icones", "etapas": "icones", "barras": "grafico", "vs": "versus", "comparar_coisas": "versus"}
 
 
 def palavras_fortes(narr, n=5):
@@ -867,9 +1058,9 @@ def capitulo_html(pid, n, titulo, W, H):
     return f"""<template>
   <style>#root {{ position: absolute; inset: 0; background: {OC}; overflow: hidden; }}</style>
   <div id="root" data-composition-id="{pid}" data-width="{W}" data-height="{H}">
-    <div style="position:absolute;inset:0;background-image:linear-gradient({OC2} 2px, transparent 2px),linear-gradient(90deg, {OC2} 2px, transparent 2px);background-size:{120*u:.0f}px {120*u:.0f}px"></div>
+    <div style="position:absolute;inset:0;{fundo_css(u)}"></div>
     <div id="{pid}-n" style="position:absolute;left:{150*u:.0f}px;top:{H/2 - 170*u:.0f}px;font-family:'{FL}';font-weight:800;font-size:{48*u:.0f}px;letter-spacing:0.3em;color:{CORES['mostarda']}">{TXT_CAP} {n}</div>
-    <div id="{pid}-t" style="position:absolute;left:{144*u:.0f}px;top:{H/2 - 90*u:.0f}px;width:{W - 300*u:.0f}px;font-family:'{FT}';font-weight:900;font-size:{fs:.0f}px;line-height:1.05;color:{PAPEL}">{esc(titulo)}</div>
+    <div id="{pid}-t" style="position:absolute;left:{144*u:.0f}px;top:{H/2 - 90*u:.0f}px;width:{W - 300*u:.0f}px;font-family:'{FT}';font-weight:900;font-size:{fs:.0f}px;line-height:1.05;color:{TEXTO}">{esc(titulo)}</div>
     <div id="{pid}-l" style="position:absolute;left:{150*u:.0f}px;top:{H/2 + 120*u:.0f}px;width:{500*u:.0f}px;height:{8*u:.0f}px;background:{CORES['terracota']};transform-origin:left center"></div>
   </div>
   <script>
@@ -939,8 +1130,39 @@ def montar_projeto(pasta, cenas, duracoes, capitulos=None, W=1920, H=1080, audio
     return t, marcas, tipos
 
 
-def capa_html(texto, paises_capa, W=1920, H=1080):
-    """capa 1920x1080 (reduzida para 1280x720): texto grande a esquerda, silhueta do pais a direita, marca DUX MUNDI."""
+def capa_bvamr(texto, icone, W=1920, H=1080):
+    """capa do Bem-vindo ao Mundo Real: folha de caderno, texto preto e vermelho, icone grande numa bolha amarela."""
+    pal = str(texto or "").upper().split()
+    meio = max(1, (len(pal) + 1) // 2)
+    l1, l2 = " ".join(pal[:meio]), " ".join(pal[meio:])
+    s1 = fit(l1, 1000, 190, k=0.68, minimo=90)
+    s2 = fit(l2, 1000, 190, k=0.68, minimo=90) if l2 else 0
+    x, y, r = 1500, 560, 300
+    ic = icone_svg(icone or "pergunta", x, y, r * 1.15, TINTA, 2.1)
+    return f"""<!doctype html>
+<html lang="pt-BR"><head><meta charset="UTF-8" /><meta name="viewport" content="width={W}, height={H}" />
+<style>* {{ margin: 0; padding: 0; box-sizing: border-box; }} html, body {{ width: {W}px; height: {H}px; overflow: hidden; background: {OC}; }}</style></head>
+<body>
+  <div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="{W}" data-height="{H}" data-no-timeline style="position:absolute;inset:0;background:{OC}">
+    <div style="position:absolute;inset:0;{fundo_css(1)}"></div>
+    <svg style="position:absolute;left:0;top:0;width:{W}px;height:{H}px" viewBox="0 0 {W} {H}">
+      <circle cx="{x + 16}" cy="{y + 20}" r="{r}" fill="{TINTA}" opacity="0.18"/>
+      <circle cx="{x}" cy="{y}" r="{r}" fill="{CORES["rosa"]}" stroke="{TINTA}" stroke-width="16"/>{ic}</svg>
+    <div style="position:absolute;left:200px;top:300px;font-family:'{FT}';font-weight:900;font-size:{s1}px;line-height:1;color:{TINTA};white-space:nowrap" data-layout-allow-overflow>{esc(l1)}</div>
+    <div style="position:absolute;left:200px;top:{300 + int(s1 * 1.02)}px;font-family:'{FT}';font-weight:900;font-size:{s2}px;line-height:1;color:{CORES["vinho"]};white-space:nowrap" data-layout-allow-overflow>{esc(l2)}</div>
+    <div style="position:absolute;left:204px;top:150px;display:flex;align-items:center;gap:18px">
+      <div style="width:16px;height:64px;background:{CORES["vinho"]}"></div>
+      <div style="font-family:'{FT}';font-weight:900;font-size:44px;letter-spacing:0.14em;color:{TINTA}">{NOME_MARCA}</div>
+    </div>
+  </div>
+</body></html>
+"""
+
+
+def capa_html(texto, paises_capa, W=1920, H=1080, icone=None):
+    """capa 1920x1080 (reduzida para 1280x720): texto grande a esquerda, silhueta do pais a direita, marca do canal."""
+    if MARCA == "bvamr":
+        return capa_bvamr(texto, icone, W, H)
     pal = str(texto or "").upper().split()
     meio = max(1, (len(pal) + 1) // 2)
     l1, l2 = " ".join(pal[:meio]), " ".join(pal[meio:])
