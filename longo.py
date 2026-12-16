@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import comum as cm
 import geo_hf as g
+import capa_ia
 
 MAX_CENAS = 56
 AVISO_DESC = "Animações e mapas ilustrativos. Narração baseada em fatos documentados."
@@ -94,7 +95,9 @@ for lg in faixas:
 # ---------- capa ----------
 CAPA = os.path.abspath("work/capa")
 os.makedirs(CAPA, exist_ok=True)
-open(f"{CAPA}/index.html", "w").write(g.capa_html(job.get("thumb_text") or job["title"], job.get("thumb_paises") or []))
+# capa com ilustracao do tema (kie); se a IA falhar, a capa antiga do mapa
+if not capa_ia.gerar("duxmundi", job, CAPA):
+    open(f"{CAPA}/index.html", "w").write(g.capa_html(job.get("thumb_text") or job["title"], job.get("thumb_paises") or []))
 shutil.copy(f"{PROJ}/hyperframes.json", f"{CAPA}/hyperframes.json")
 cm.run(*cm.HF, "snapshot", CAPA, "--at", "0.5", "--no-end", "-o", os.path.abspath("work/capa_snap"), quiet=False)
 png = next(os.path.join(dp, f) for dp, _, fs in os.walk("work/capa_snap") for f in fs if f.endswith(".png"))
