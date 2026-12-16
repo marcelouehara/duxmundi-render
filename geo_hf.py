@@ -143,7 +143,7 @@ def proj_ee(code):
         rings = [[ee(lon, lat) for lon, lat in r] for r in rr]
         ar = [area(r) for r in rings]
         big = max(ar) if ar else 0
-        corpo = [r for r, a in zip(rings, ar) if a >= 0.12 * big]
+        corpo = [r for r, a in zip(rings, ar) if a >= 0.25 * big]
         _EE[code] = (rings, uniao([bbox(r) for r in corpo]), uniao([bbox(r) for r in rings]))
     return _EE[code]
 
@@ -965,6 +965,13 @@ def capa_html(texto, paises_capa, W=1920, H=1080):
             rr = [[((x - b[0]) * sx + ox, (y - b[1]) * sx + oy) for x, y in r] for r in (r0 if k == 0 else proj[c])]
             fill = CORES["vinho"] if k == 0 else VIZINHO
             svgs.append(f'<path d="{d_path(rr, mind=1.0)}" fill="{fill}" stroke="#ffffff" stroke-width="{8 if k == 0 else 5}" stroke-linejoin="round"/>')
+    if not codes and MARCA == "dustlight":
+        svgs.append('<defs><radialGradient id="ct" cx="35%" cy="32%" r="75%"><stop offset="0" stop-color="#6fa6d6"/><stop offset="1" stop-color="#1f4c7a"/></radialGradient>'
+                    '<radialGradient id="cl" cx="35%" cy="32%" r="75%"><stop offset="0" stop-color="#e6e1d6"/><stop offset="1" stop-color="#7d776c"/></radialGradient></defs>'
+                    '<circle cx="1420" cy="640" r="330" fill="#6fa6d6" opacity="0.10"/><circle cx="1420" cy="640" r="270" fill="url(#ct)"/>'
+                    f'<path d="M1650 470 Q1760 170 1800 300" fill="none" stroke="{CORES["amarelo"]}" stroke-width="10" stroke-linecap="round"/>'
+                    '<circle cx="1790" cy="250" r="78" fill="url(#cl)"/>'
+                    f'<circle cx="1745" cy="330" r="16" fill="#fff6e4" stroke="{CORES["amarelo"]}" stroke-width="6"/>')
     t2 = (f'<div style="position:absolute;left:90px;top:{300 + int(s1 * 1.0)}px;font-family:\'{FT}\';font-weight:900;font-size:{s2}px;'
           f'line-height:1;color:{CORES["amarelo"]};white-space:nowrap" data-layout-allow-overflow>{esc(l2)}</div>') if l2 else ""
     return f"""<!doctype html>
