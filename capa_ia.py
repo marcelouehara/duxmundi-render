@@ -69,6 +69,9 @@ def prompt_imagem(marca, job, lado_texto):
         tema = f"The most dramatic single moment of this story: {job.get('title', '')}."
     vazio = "left" if lado_texto == "esq" else "right"
     cheio = "right" if vazio == "left" else "left"
+    if marca == "bvamr":  # sem painel colorido: o bilhete de caderno ja entra por cima
+        return (f"{ESTILO[marca]} {tema} Wide 16:9 composition: the mascot large on the {cheio} half, "
+                f"the {vazio} third is plain light paper background with a few small doodles. {SEM_TEXTO}")
     return (f"{ESTILO[marca]} {tema} Wide 16:9 composition: main subject large on the {cheio} half, "
             f"the {vazio} third calmer and darker so a title can sit there. {SEM_TEXTO}")
 
