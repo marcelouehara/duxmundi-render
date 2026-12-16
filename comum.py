@@ -13,6 +13,8 @@ import urllib.request
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HF = ["npx", "-y", "hyperframes@0.10.41"]
 VOZ_PT = "0ba1afd27db44eb2b4cb27fd331b93aa"
+MARCA = os.environ.get("MARCA", "duxmundi")
+IDIOMA = "en" if MARCA == "dustlight" else "pt-BR"
 VOZ_EN = os.environ.get("VOZ_EN", "")  # voz inglesa da faixa dublada (definida no longo.yml)
 for k, v in {"HYPERFRAMES_NO_TELEMETRY": "1", "DO_NOT_TRACK": "1", "HYPERFRAMES_NO_UPDATE_CHECK": "1"}.items():
     os.environ.setdefault(k, v)
@@ -61,13 +63,15 @@ def token():
     return json.load(urllib.request.urlopen("https://oauth2.googleapis.com/token", d, timeout=60))["access_token"]
 
 
-def upload(mp4, titulo, descricao, tags, publicar_em=None, thumb=None, en=None):
-    """sobe no YouTube (agendado se publicar_em). en = {"title", "description"} vira a traducao em ingles."""
+def upload(mp4, titulo, descricao, tags, publicar_em=None, thumb=None, en=None, nao_listado=False):
+    """sobe no YouTube (agendado se publicar_em; nao_listado = previa so com o link). en = traducoes do titulo/descricao."""
     tk = token()
     status = {"privacyStatus": "private", "publishAt": publicar_em} if publicar_em else {"privacyStatus": "public"}
+    if nao_listado:
+        status = {"privacyStatus": "unlisted"}
     status.update({"selfDeclaredMadeForKids": False, "containsSyntheticMedia": False})
     meta = {"snippet": {"title": titulo[:100], "description": descricao[:4900], "tags": tags, "categoryId": "27",
-                        "defaultLanguage": "pt-BR", "defaultAudioLanguage": "pt-BR"}, "status": status}
+                        "defaultLanguage": IDIOMA, "defaultAudioLanguage": IDIOMA}, "status": status}
     partes = "snippet,status"
     # en: {"title", "description"} (formato antigo) ou {"en": {...}, "es": {...}}
     trad = {"en": en} if en and en.get("title") else {k: v for k, v in (en or {}).items() if isinstance(v, dict) and v.get("title")}

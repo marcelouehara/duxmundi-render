@@ -7,7 +7,7 @@ Lambert azimutal de area igual centrada no pais em silhueta/comparar (forma e ta
 Bandeiras: flag-icons (MIT) em geo/bandeiras.
 A camera de uma cena de mapa parte de onde a cena de mapa anterior terminou (voo continuo).
 O tempo de cada elemento vem do "gatilho" (trecho da fala), como no Futebol Raiz.
-Tipos: mapa, mundo, silhueta, comparar, bandeiras, numero, linha_do_tempo, titulo, citacao. Erro em qualquer cena vira "titulo".
+Tipos: mapa, mundo, silhueta, comparar, bandeiras, numero, linha_do_tempo, titulo, citacao, espaco. Erro em qualquer cena vira "titulo".
 """
 import html
 import json
@@ -20,12 +20,26 @@ import unicodedata
 AQUI = os.path.dirname(os.path.abspath(__file__))
 # identidade Data Dux (guia de marca em Institucional/data-dux-brand-skill.zip): vinho #700B34/#4D0724, rosa #FFBCD7,
 # amarelo #FBE369 so para destaque. Oceano = vinho quase preto; terra = rosa muito claro.
+MARCA = os.environ.get("MARCA", "duxmundi")  # "dustlight" = Dustlight Films (preto e dourado, ingles)
+LG = "en" if MARCA == "dustlight" else "pt"  # idioma dos nomes de pais no mapa
 OC, OC2, TERRA, BORDA, PAPEL, TINTA = "#16070e", "#2a0d1a", "#f6e9ee", "#16070e", "#ffffff", "#16070e"
 CORES = {"vinho": "#b0164f", "amarelo": "#fbe369", "rosa": "#ff8fbd", "roxo": "#7a3e9d", "claro": "#ffbcd7",
          "terracota": "#b0164f", "mostarda": "#fbe369", "verde": "#ff8fbd", "azul": "#7a3e9d"}
+FRACO, BRILHO, VIZINHO = "#8a5a6e", "#4d0724", "#5a1430"  # rotulo de vizinho, brilho da capa, vizinho na capa
+NOME_MARCA, TXT_CAP = "DUX MUNDI", "CAPÍTULO"
+FT, FL = "Montserrat", "Montserrat"  # largo e geometrico como o logo; Playfair italico so em citacao
+if MARCA == "dustlight":
+    # Dustlight Films: o logo e preto com dourado ambar (projetor de cinema). Mapa de papel envelhecido sobre preto.
+    OC, OC2, TERRA, BORDA, PAPEL, TINTA = "#0b0806", "#1d150d", "#e9dcc1", "#0b0806", "#fff6e4", "#0b0806"
+    CORES = {"vinho": "#b3261e", "amarelo": "#f2b544", "rosa": "#d9822b", "roxo": "#4f7396", "claro": "#f6d68b",
+             "terracota": "#b3261e", "mostarda": "#f2b544", "verde": "#d9822b", "azul": "#4f7396",
+             "vermelho": "#b3261e", "dourado": "#f2b544", "laranja": "#d9822b",
+             "red": "#b3261e", "gold": "#f2b544", "orange": "#d9822b", "blue": "#4f7396"}
+    FRACO, BRILHO, VIZINHO = "#7a6a52", "#5a3a10", "#6b4a1c"
+    NOME_MARCA, TXT_CAP = "DUSTLIGHT FILMS", "CHAPTER"
+    FT, FL = "Playfair Display", "Montserrat"
 ORDEM = ["vinho", "amarelo", "rosa", "roxo", "claro"]
 CARD = 3.0
-FT, FL = "Montserrat", "Montserrat"  # largo e geometrico como o logo; Playfair italico so em citacao
 
 _P = None
 
@@ -302,7 +316,7 @@ class Cena:
             x, y = ee(p["lx"], p["ly"])
             e = s.uid("rt")
             f = fs(34 if forte else 24)
-            g.append(f'<text id="{e}" x="{x:.1f}" y="{y:.1f}" text-anchor="middle" dominant-baseline="middle" font-family="{FL}" font-weight="800" font-size="{f:.2f}" letter-spacing="{f*0.06:.2f}" fill="{TINTA if forte else "#8a5a6e"}" stroke="{TERRA if not forte else PAPEL}" stroke-width="{f*0.22:.2f}" paint-order="stroke" opacity="0">{esc(txt, True)}</text>')
+            g.append(f'<text id="{e}" x="{x:.1f}" y="{y:.1f}" text-anchor="middle" dominant-baseline="middle" font-family="{FL}" font-weight="800" font-size="{f:.2f}" letter-spacing="{f*0.06:.2f}" fill="{TINTA if forte else FRACO}" stroke="{TERRA if not forte else PAPEL}" stroke-width="{f*0.22:.2f}" paint-order="stroke" opacity="0">{esc(txt, True)}</text>')
             s.js.append(f'tl.fromTo("#{e}", {{ opacity: 0 }}, {{ opacity: 1, duration: 0.4 }}, {t});')
         for i, (txt, lat, lon, t) in enumerate(pontos):
             x, y = ee(lon, lat)
@@ -462,13 +476,13 @@ def t_mapa(c, d):
     rot = []
     vistos = set()
     for code, _, r, t, *_ in destaques:
-        rot.append((code, r or geo(code)["pt"], t + 0.2, True))
+        rot.append((code, r or geo(code)[LG], t + 0.2, True))
         vistos.add(code)
     for code in codes:
         if code not in vistos:
             b = proj_ee(code)[1]
             if (b[2] - b[0]) > alvo[2] * 0.06:
-                rot.append((code, geo(code)["pt"], tf, False))
+                rot.append((code, geo(code)[LG], tf, False))
                 vistos.add(code)
     c.mapa(alvo, codes, destaques, pontos, setas, rot)
     c.legenda(d.get("legenda"), max(tf, c.T(d.get("legenda_gatilho"), tf + 0.3)))
@@ -525,7 +539,7 @@ def t_silhueta(c, d):
     oy = box[1] + (box[3] - bh * sx) / 2
     t = c.T(d.get("gatilho"), 0.3)
     desenha(c, rings, sx, ox, oy, b, cor(d.get("cor"), 0), min(t, 0.4), c.uid("sil"))
-    nome = geo(code)["pt"]
+    nome = geo(code)[LG]
     e = c.uid("nm")
     if c.vert:
         tx, ty, tw, al = 0, box[1] + box[3] + 190 * u, W, "center"
@@ -561,7 +575,7 @@ def t_comparar(c, d):
         w, h = (bx[2] - bx[0]) * sx, (bx[3] - bx[1]) * sx
         ox, oy = sl[0] + (sl[2] - w) / 2, sl[1] + (sl[3] - h) / 2
         desenha(c, rings, sx, ox, oy, bx, CORES[ORDEM[i]], min(t, 0.3) + 0.5 * i, c.uid("cmp"))
-        nome = geo(code)["pt"]
+        nome = geo(code)[LG]
         e = c.uid("cn")
         band = c.bandeira(code)
         y = sl[1] + sl[3] + 20 * u
@@ -589,7 +603,7 @@ def t_bandeiras(c, d):
         else:
             fw = min(480 * u, (W - 300 * u) / n - 60 * u)
             x, y = (W - n * fw - (n - 1) * 80 * u) / 2 + i * (fw + 80 * u), H * 0.26
-        txt = it.get("texto") or geo(code)["pt"]
+        txt = it.get("texto") or geo(code)[LG]
         e = c.uid("bd")
         img = f'<img src="{band}" style="width:{fw:.0f}px;height:{fw*0.75:.0f}px;border:{6*u:.0f}px solid {PAPEL};display:block;box-shadow:0 {14*u:.0f}px {30*u:.0f}px rgba(0,0,0,0.45)"/>' if band else ""
         c.front.append(f'<div id="{e}" style="position:absolute;left:{x:.0f}px;top:{y:.0f}px;width:{fw:.0f}px;text-align:center">{img}'
@@ -630,7 +644,7 @@ def t_numero(c, d):
             c.js.append(f'tl.fromTo("#{ed}", {{ y: 0 }}, {{ y: "-{voltas * 10 + v}em", duration: {1.1 + 0.15 * min(pos, 3):.2f}, ease: "power3.out" }}, {tr:.2f});')
         else:
             partes.append(esc(ch) if ch != " " else "&nbsp;")
-    c.front.append(f'<div id="{e}" style="position:absolute;left:0;top:{H*0.5 - 140*u:.0f}px;width:{W}px;text-align:center;font-family:\'{FT}\';font-weight:900;font-size:{fs:.0f}px;line-height:1;height:1em;color:{CORES["amarelo"]};font-variant-numeric:tabular-nums">{"".join(partes)}</div>')
+    c.front.append(f'<div id="{e}" style="position:absolute;left:0;top:{H*0.5 - 140*u:.0f}px;width:{W}px;text-align:center;font-family:\'{FT}\';font-weight:900;font-size:{fs:.0f}px;line-height:1;height:1em;color:{CORES["amarelo"]};font-variant-numeric:lining-nums tabular-nums">{"".join(partes)}</div>')
     c.anim(e, t, "{ opacity: 0, scale: 0.7 }", '{ opacity: 1, scale: 1, duration: 0.5, ease: "back.out(1.6)" }')
     # empurrao lento ate o fim da cena e barra que cresce embaixo do numero
     if c.d > t + 1.8:
@@ -706,9 +720,118 @@ def t_citacao(c, d):
     c.anim(e, c.T(d.get("gatilho"), 0.3), "{ opacity: 0, x: -60 }", '{ opacity: 1, x: 0, duration: 0.5, ease: "power3.out" }')
 
 
+# corpos celestes da cena "espaco": raio relativo (estilizado, nao em escala) e gradiente (claro, escuro)
+CORPOS = {"sol": (1.9, "#ffd36b", "#d9621c"), "mercurio": (0.45, "#b9aa98", "#5e5246"), "venus": (0.85, "#f1d39a", "#a4703a"),
+          "terra": (1.0, "#6fa6d6", "#1f4c7a"), "lua": (0.42, "#e6e1d6", "#7d776c"), "marte": (0.62, "#e0835a", "#8a3416"),
+          "jupiter": (1.6, "#e8c9a0", "#9a6a3c"), "saturno": (1.4, "#f0d9a4", "#a07a3e"), "urano": (1.1, "#a8e0e4", "#3f8a92"),
+          "netuno": (1.1, "#6d8ff0", "#243c9a"), "cometa": (0.3, "#ffffff", "#9ab8d6"), "asteroide": (0.3, "#a89a88", "#4a4036"),
+          "estacao": (0.28, "#f2f2f2", "#8a8a8a"), "satelite": (0.28, "#f2f2f2", "#8a8a8a")}
+ALIAS_CORPO = {"sun": "sol", "mercury": "mercurio", "earth": "terra", "moon": "lua", "mars": "marte", "saturn": "saturno",
+               "uranus": "urano", "neptune": "netuno", "comet": "cometa", "asteroid": "asteroide", "station": "estacao",
+               "iss": "estacao", "satellite": "satelite", "spacecraft": "satelite"}
+NOME_CORPO = {"pt": {}, "en": {"sol": "SUN", "mercurio": "MERCURY", "venus": "VENUS", "terra": "EARTH", "lua": "MOON", "marte": "MARS",
+                               "jupiter": "JUPITER", "saturno": "SATURN", "urano": "URANUS", "netuno": "NEPTUNE", "cometa": "COMET",
+                               "asteroide": "ASTEROID", "estacao": "STATION", "satelite": "SATELLITE"}}
+
+
+def t_espaco(c, d):
+    """espaco profundo: 1 a 3 corpos lado a lado e a rota da nave (ida, ida_volta = retorno livre em 8, orbita)."""
+    u, W, H = c.u, c.W, c.H
+    cs = []
+    for x in lst(d.get("corpos"), 3):
+        x = x if isinstance(x, dict) else {"nome": x}
+        k = norm(x.get("nome"))
+        k = ALIAS_CORPO.get(k, k)
+        if k in CORPOS:
+            cs.append((k, x.get("rotulo") or NOME_CORPO[LG].get(k) or k.upper()))
+    if not cs:
+        raise ValueError("espaco")
+    t0 = c.T(d.get("gatilho"), 0.3)
+    e = c.uid("esp")
+    # estrelas deterministicas (semente fixa por cena) que piscam devagar
+    sd = sum(map(ord, c.p)) * 7919
+    est = []
+    for i in range(140):
+        sd = (sd * 1103515245 + 12345) % 2147483648
+        x = sd % W
+        sd = (sd * 1103515245 + 12345) % 2147483648
+        y = sd % H
+        r = (0.8 + (sd % 7) * 0.35) * u
+        est.append(f'<circle cx="{x}" cy="{y}" r="{r:.2f}" fill="#fff6e4" opacity="{0.25 + (sd % 5) * 0.12:.2f}"{f" id={chr(34)}{e}s{i}{chr(34)}" if i % 9 == 0 else ""}/>')
+    for i in range(0, 140, 9):
+        c.js.append(f'tl.to("#{e}s{i}", {{ opacity: 0.1, duration: 1.1, yoyo: true, repeat: {max(1, int(c.d / 1.1))}, ease: "sine.inOut" }}, {0.2 + (i % 5) * 0.3:.2f});')
+    n = len(cs)
+    base = (270 if n > 1 else 320) * u
+    vert = c.vert
+    pos = []
+    for i in range(n):
+        f = (i + 0.5) / n if n > 1 else 0.5
+        pos.append((W / 2, H * (0.25 + 0.5 * f)) if vert else (W * (0.12 + 0.76 * f) if n > 1 else W / 2, H * 0.5))
+    defs, g = [], []
+    for i, ((k, rot), (x, y)) in enumerate(zip(cs, pos)):
+        rr, c1, c2 = CORPOS[k]
+        r = base * rr * (0.55 if n > 2 else 0.75)
+        gid = f"{e}g{i}"
+        defs.append(f'<radialGradient id="{gid}" cx="35%" cy="32%" r="75%"><stop offset="0" stop-color="{c1}"/><stop offset="1" stop-color="{c2}"/></radialGradient>')
+        brilho = f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r * 1.35:.1f}" fill="{c1}" opacity="0.12"/>' if k in ("sol", "terra") else ""
+        anel = (f'<ellipse cx="{x:.1f}" cy="{y:.1f}" rx="{r * 1.9:.1f}" ry="{r * 0.45:.1f}" fill="none" stroke="{c1}" stroke-width="{r * 0.16:.1f}" opacity="0.8" transform="rotate(-14 {x:.1f} {y:.1f})"/>'
+                if k == "saturno" else "")
+        ge = f"{e}c{i}"
+        g.append(f'<g id="{ge}">{brilho}<circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" fill="url(#{gid})"/>{anel}'
+                 f'<text x="{x:.1f}" y="{y + r + 56 * u:.1f}" text-anchor="middle" font-family="{FL}" font-weight="800" font-size="{34 * u:.1f}" letter-spacing="{4 * u:.1f}" fill="{PAPEL}">{esc(rot, True)}</text></g>')
+        c.js.append(f'tl.fromTo("#{ge}", {{ opacity: 0, scale: 0.6, transformOrigin: "{x:.0f}px {y:.0f}px" }}, {{ opacity: 1, scale: 1, duration: 0.7, ease: "back.out(1.4)" }}, {t0 + 0.25 * i:.2f});')
+        pos[i] = (x, y, r)
+    # rota da nave
+    modo = norm(d.get("rota") or ("ida" if n > 1 else "orbita")).replace(" ", "_")
+    pts = []
+    x0, y0, r0 = pos[0]
+    if modo == "orbita" or n == 1:
+        for j in range(73):
+            a = 2 * math.pi * j / 72
+            pts.append((x0 + r0 * 1.7 * math.cos(a), y0 + r0 * 0.75 * math.sin(a)))
+    else:
+        x1, y1, r1 = pos[min(1, n - 1)] if n > 1 else pos[0]
+        if vert:
+            x0, y0, x1, y1 = y0, x0, y1, x1  # calcula na horizontal e troca de volta
+        lado = 1
+        for j in range(41):
+            q = j / 40
+            pts.append((x0 + r0 + (x1 - r1 * 1.6 - x0 - r0) * q, y0 - math.sin(math.pi * q) * 170 * u * lado))
+        if modo in ("ida_volta", "volta", "retorno"):
+            for j in range(1, 31):  # contorna o corpo de destino por tras
+                a = math.pi - math.pi * 2 * j / 30
+                pts.append((x1 + r1 * 1.6 * math.cos(a), y1 - r1 * 1.6 * math.sin(a)))
+            for j in range(1, 41):
+                q = j / 40
+                pts.append((x1 - r1 * 1.6 + (x0 + r0 - x1 + r1 * 1.6) * q, y1 + math.sin(math.pi * q) * 170 * u))
+        if vert:
+            pts = [(b, a) for a, b in pts]
+    dd = "M" + " L".join(f"{a:.1f} {b:.1f}" for a, b in pts)
+    tr = c.T(d.get("gatilho_rota"), t0 + 0.9)
+    dur = max(2.0, min(c.d - tr - 0.4, 7.0))
+    sw = 5 * u
+    g.append(f'<path id="{e}r" d="{dd}" pathLength="1" fill="none" stroke="{CORES["amarelo"]}" stroke-width="{sw:.1f}" stroke-dasharray="1" stroke-dashoffset="1" stroke-linecap="round" opacity="0.9"/>')
+    c.js.append(f'tl.to("#{e}r", {{ strokeDashoffset: 0, duration: {dur:.2f}, ease: "none" }}, {tr:.2f});')
+    nave = d.get("nave")
+    px, py = pts[0]
+    lbl = (f'<text x="0" y="{-26 * u:.1f}" text-anchor="middle" font-family="{FL}" font-weight="800" font-size="{28 * u:.1f}" fill="{CORES["amarelo"]}" stroke="{OC}" stroke-width="{7 * u:.1f}" paint-order="stroke">{esc(nave, True)}</text>'
+           if nave else "")
+    g.append(f'<g id="{e}n" opacity="0" transform="translate({px:.1f} {py:.1f})"><circle r="{16 * u:.1f}" fill="{CORES["amarelo"]}" opacity="0.25"/>'
+             f'<circle r="{8 * u:.1f}" fill="#fff6e4" stroke="{CORES["amarelo"]}" stroke-width="{3 * u:.1f}"/>{lbl}</g>')
+    passo = max(1, len(pts) // 40)
+    amostra = pts[::passo] + ([pts[-1]] if (len(pts) - 1) % passo else [])
+    kf = ", ".join(f"{{ x: {a:.1f}, y: {b:.1f}, duration: {dur / max(len(amostra) - 1, 1):.3f} }}" for a, b in amostra[1:])
+    c.js.append(f'tl.fromTo("#{e}n", {{ opacity: 0, x: {px:.1f}, y: {py:.1f} }}, {{ opacity: 1, duration: 0.3 }}, {tr:.2f});')
+    c.js.append(f'tl.to("#{e}n", {{ keyframes: [{kf}], ease: "none" }}, {tr:.2f});')
+    c.back.append(f'<svg id="{e}" style="position:absolute;left:0;top:0;width:{W}px;height:{H}px" viewBox="0 0 {W} {H}">'
+                  f'<defs>{"".join(defs)}</defs>{"".join(est)}{"".join(g)}</svg>')
+    c.js.append(f'tl.fromTo("#{e}", {{ scale: 1 }}, {{ scale: 1.05, duration: {c.d:.2f}, ease: "none", transformOrigin: "50% 50%" }}, 0);')
+    c.legenda(d.get("legenda"), c.T(d.get("gatilho_legenda"), min(t0 + 1.2, c.d - 1.2)))
+
+
 TIPOS = {"mapa": t_mapa, "mundo": t_mundo, "silhueta": t_silhueta, "comparar": t_comparar, "bandeiras": t_bandeiras,
-         "numero": t_numero, "linha_do_tempo": t_linha, "titulo": t_titulo, "citacao": t_citacao}
-ALIAS = {"linha": "linha_do_tempo", "bandeira": "bandeiras", "comparacao": "comparar", "mapa_mundi": "mundo", "frase": "citacao"}
+         "numero": t_numero, "linha_do_tempo": t_linha, "titulo": t_titulo, "citacao": t_citacao, "espaco": t_espaco}
+ALIAS = {"linha": "linha_do_tempo", "bandeira": "bandeiras", "comparacao": "comparar", "mapa_mundi": "mundo", "frase": "citacao", "space": "espaco", "orbita": "espaco"}
 
 
 def palavras_fortes(narr, n=5):
@@ -727,7 +850,7 @@ def montar_cena(pid, d_cena, narr, vd, W, H, cam, assets, legenda=False):
         TIPOS[tipo](c, spec)
         if legenda:
             c.karaoke(narr)
-        return c.html(), tipo, (c.cam_out if tipo in ("mapa", "mundo") else cam)
+        return c.html(fundo=tipo != "espaco"), tipo, (c.cam_out if tipo in ("mapa", "mundo") else cam)
     except Exception as e:  # noqa: BLE001
         print(f"cena {pid}: tipo {tipo!r} falhou ({type(e).__name__}: {e}); usando titulo", flush=True)
         c = Cena(pid, d, narr, vd, W, H, None, assets)
@@ -745,7 +868,7 @@ def capitulo_html(pid, n, titulo, W, H):
   <style>#root {{ position: absolute; inset: 0; background: {OC}; overflow: hidden; }}</style>
   <div id="root" data-composition-id="{pid}" data-width="{W}" data-height="{H}">
     <div style="position:absolute;inset:0;background-image:linear-gradient({OC2} 2px, transparent 2px),linear-gradient(90deg, {OC2} 2px, transparent 2px);background-size:{120*u:.0f}px {120*u:.0f}px"></div>
-    <div id="{pid}-n" style="position:absolute;left:{150*u:.0f}px;top:{H/2 - 170*u:.0f}px;font-family:'{FL}';font-weight:800;font-size:{48*u:.0f}px;letter-spacing:0.3em;color:{CORES['mostarda']}">CAPÍTULO {n}</div>
+    <div id="{pid}-n" style="position:absolute;left:{150*u:.0f}px;top:{H/2 - 170*u:.0f}px;font-family:'{FL}';font-weight:800;font-size:{48*u:.0f}px;letter-spacing:0.3em;color:{CORES['mostarda']}">{TXT_CAP} {n}</div>
     <div id="{pid}-t" style="position:absolute;left:{144*u:.0f}px;top:{H/2 - 90*u:.0f}px;width:{W - 300*u:.0f}px;font-family:'{FT}';font-weight:900;font-size:{fs:.0f}px;line-height:1.05;color:{PAPEL}">{esc(titulo)}</div>
     <div id="{pid}-l" style="position:absolute;left:{150*u:.0f}px;top:{H/2 + 120*u:.0f}px;width:{500*u:.0f}px;height:{8*u:.0f}px;background:{CORES['terracota']};transform-origin:left center"></div>
   </div>
@@ -840,23 +963,23 @@ def capa_html(texto, paises_capa, W=1920, H=1080):
         oy = box[1] + (box[3] - (b[3] - b[1]) * sx) / 2
         for k, c in reversed(list(enumerate(codes))):
             rr = [[((x - b[0]) * sx + ox, (y - b[1]) * sx + oy) for x, y in r] for r in (r0 if k == 0 else proj[c])]
-            fill = CORES["vinho"] if k == 0 else "#5a1430"
+            fill = CORES["vinho"] if k == 0 else VIZINHO
             svgs.append(f'<path d="{d_path(rr, mind=1.0)}" fill="{fill}" stroke="#ffffff" stroke-width="{8 if k == 0 else 5}" stroke-linejoin="round"/>')
-    t2 = (f'<div style="position:absolute;left:90px;top:{300 + int(s1 * 1.0)}px;font-family:Montserrat;font-weight:900;font-size:{s2}px;'
+    t2 = (f'<div style="position:absolute;left:90px;top:{300 + int(s1 * 1.0)}px;font-family:\'{FT}\';font-weight:900;font-size:{s2}px;'
           f'line-height:1;color:{CORES["amarelo"]};white-space:nowrap" data-layout-allow-overflow>{esc(l2)}</div>') if l2 else ""
     return f"""<!doctype html>
 <html lang="pt-BR"><head><meta charset="UTF-8" /><meta name="viewport" content="width={W}, height={H}" />
 <style>* {{ margin: 0; padding: 0; box-sizing: border-box; }} html, body {{ width: {W}px; height: {H}px; overflow: hidden; background: {OC}; }}</style></head>
 <body>
   <div id="root" data-composition-id="main" data-start="0" data-duration="1" data-width="{W}" data-height="{H}" data-no-timeline style="position:absolute;inset:0;background:{OC}">
-    <div style="position:absolute;inset:0;background:radial-gradient(circle at 74% 50%, #4d0724 0%, {OC} 62%)"></div>
+    <div style="position:absolute;inset:0;background:radial-gradient(circle at 74% 50%, {BRILHO} 0%, {OC} 62%)"></div>
     <div style="position:absolute;inset:0;background-image:linear-gradient({OC2} 2px, transparent 2px),linear-gradient(90deg, {OC2} 2px, transparent 2px);background-size:120px 120px;opacity:0.6"></div>
     <svg style="position:absolute;left:0;top:0;width:{W}px;height:{H}px" viewBox="0 0 {W} {H}">{"".join(svgs)}</svg>
-    <div style="position:absolute;left:90px;top:300px;font-family:Montserrat;font-weight:900;font-size:{s1}px;line-height:1;color:#ffffff;white-space:nowrap" data-layout-allow-overflow>{esc(l1)}</div>
+    <div style="position:absolute;left:90px;top:300px;font-family:'{FT}';font-weight:900;font-size:{s1}px;line-height:1;color:#ffffff;white-space:nowrap" data-layout-allow-overflow>{esc(l1)}</div>
     {t2}
     <div style="position:absolute;left:94px;top:150px;display:flex;align-items:center;gap:18px">
       <div style="width:16px;height:64px;background:{CORES["vinho"]}"></div>
-      <div style="font-family:Montserrat;font-weight:800;font-size:46px;letter-spacing:0.28em;color:#ffffff">DUX MUNDI</div>
+      <div style="font-family:Montserrat;font-weight:800;font-size:46px;letter-spacing:0.28em;color:#ffffff">{NOME_MARCA}</div>
     </div>
   </div>
 </body></html>
