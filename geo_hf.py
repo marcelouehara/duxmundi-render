@@ -310,9 +310,13 @@ class Cena:
             r = fs(13)
             f = fs(30)
             dx = r * 1.8
+            # rotulo vira para a esquerda se for passar da borda direita do quadro final
+            anc = "start"
+            if x + dx + len(str(txt)) * f * 0.66 > alvo_vb[0] + alvo_vb[2] * 0.96:
+                dx, anc = -dx, "end"
             g.append(f'<g id="{e}" opacity="0"><circle cx="{x:.1f}" cy="{y:.1f}" r="{r*2.6:.2f}" fill="none" stroke="{CORES["vinho"]}" stroke-width="{r*0.35:.2f}" id="{e}r"/>'
                      f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.2f}" fill="{CORES["vinho"]}" stroke="{PAPEL}" stroke-width="{r*0.4:.2f}"/>'
-                     f'<text x="{x+dx:.1f}" y="{y:.1f}" dominant-baseline="middle" font-family="{FL}" font-weight="800" font-size="{f:.2f}" fill="{TINTA}" stroke="{PAPEL}" stroke-width="{f*0.25:.2f}" paint-order="stroke">{esc(txt, True)}</text></g>')
+                     f'<text x="{x+dx:.1f}" y="{y:.1f}" text-anchor="{anc}" dominant-baseline="middle" font-family="{FL}" font-weight="800" font-size="{f:.2f}" fill="{TINTA}" stroke="{PAPEL}" stroke-width="{f*0.25:.2f}" paint-order="stroke">{esc(txt, True)}</text></g>')
             s.js.append(f'tl.fromTo("#{e}", {{ opacity: 0 }}, {{ opacity: 1, duration: 0.3 }}, {t});')
             rep_n = max(0, int((s.d - t - 1.2) / 1.8))
             s.js.append(f'tl.fromTo("#{e}r", {{ attr: {{ r: {r:.2f} }}, opacity: 1 }}, {{ attr: {{ r: {r*3.2:.2f} }}, opacity: 0, duration: 1.1, ease: "power2.out", repeat: {rep_n}, repeatDelay: 0.7 }}, {t});')
