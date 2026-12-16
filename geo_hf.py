@@ -903,7 +903,7 @@ def t_icones(c, d):
     if n == 1:
         it = its[0]
         x, y, r = W / 2, H * 0.44, 230 * u
-        t = c.T(it.get("gatilho"), 0.3)
+        t = min(c.T(it.get("gatilho"), 0.3), 0.5)
         raios = "".join(f'<line x1="{x + math.cos(a) * r * 1.25:.1f}" y1="{y + math.sin(a) * r * 1.25:.1f}" x2="{x + math.cos(a) * r * 1.55:.1f}" y2="{y + math.sin(a) * r * 1.55:.1f}" '
                         f'stroke="{TINTA}" stroke-width="{9 * u:.1f}" stroke-linecap="round"/>' for a in [k * math.pi / 6 for k in range(12)])
         partes.append(f'<g id="{e}r">{raios}</g>')
@@ -915,6 +915,7 @@ def t_icones(c, d):
         r = min(170 * u, larg * 0.34)
         pos = [(W * 0.1 + larg * (i + 0.5), H * 0.44) for i in range(n)]
         tempos = [max(0.2, c.T(it.get("gatilho"), tt)) for it, tt in zip(its, ts)]
+        tempos[0] = min(tempos[0], 0.6)  # cena nunca comeca vazia
         for i in range(1, n):
             tempos[i] = max(tempos[i], tempos[i - 1] + 0.5)
         setas = d.get("setas", True) is not False
@@ -951,7 +952,7 @@ def t_grafico(c, d):
     vals = [_num(x["valor"]) for x in its]
     vmax = max(vals) or 1
     n = len(its)
-    t0 = c.T(d.get("gatilho"), 0.4)
+    t0 = min(c.T(d.get("gatilho"), 0.4), 1.0)
     e = c.uid("gr")
     x0, x1, yb, hmax = W * 0.16, W * 0.84, H * 0.74, H * 0.48
     sw = 7 * u
@@ -1002,6 +1003,8 @@ def t_versus(c, d):
     u, W, H = c.u, c.W, c.H
     t0 = c.T(d.get("gatilho"), 0.3)
     tb = max(t0 + 0.8, c.T(d.get("gatilho_b") or b.get("gatilho"), t0 + 1.6))
+    t0 = min(t0, 0.8)
+    tb = max(t0 + 0.8, tb)
     e = c.uid("vs")
     r = 190 * u
     partes = []
