@@ -217,6 +217,7 @@ class Cena:
         s.vert = H > W
         s.narr = norm(narr)
         s.back, s.front, s.js, s.n = [], [], [], 0
+        s.topo = []  # legenda dos Shorts: fora da camera, sempre parada no lugar
         s.cam_in, s.cam_out = cam, cam  # viewBox de entrada/saida (para o voo continuo)
         s.assets = assets if assets is not None else set()
 
@@ -263,7 +264,91 @@ class Cena:
         s.anim(e, t, "{ opacity: 0, y: 40 }")
 
     # ---------- mapa ----------
-    def mapa(s, alvo_vb, codes_vis, destaques=(), pontos=(), setas=(), rotulos=(), mundo=False):
+    def plano_camera(s, ini, alvo, meio, focos):
+        """movimentos da camera: voo de entrada, depois aproxima de cada foco (estado, cidade, rota) quando a fala chega
+        nele, abre de novo se a cena demora, e nunca fica parada (deriva lenta entre os movimentos).
+        Devolve [(t0, dur, vista_de, vista_para, ease)] e a vista final."""
+        W, H = s.W, s.H
+        mv = []
+        if meio:
+            mv += [(0.0, 0.9, ini, meio, "power2.in"), (0.9, 1.1, meio, alvo, "power2.out")]
+            t = 2.0
+        else:
+            mv.append((0.0, 1.6, ini, alvo, "power2.inOut"))
+            t = 1.6
+        cur = alvo
+        lado = 1 if sum(map(ord, s.p)) % 2 else -1  # direcao da deriva varia de cena para cena
+
+        def deriva(v, dur, k=0):
+            f = 1 - min(0.10, 0.011 * dur)
+            dx = lado * (1 if k % 2 == 0 else -1) * v[2] * min(0.035, 0.004 * dur)
+            w, h = v[2] * f, v[3] * f
+            return [v[0] + (v[2] - w) / 2 + dx, v[1] + (v[3] - h) / 2, w, h]
+
+        grupos = []
+        for tf, b in sorted(focos, key=lambda x: x[0]):
+            if grupos and tf - grupos[-1][0] < 1.8:
+                grupos[-1][1] = uniao([grupos[-1][1], b])
+            else:
+                grupos.append([tf, b])
+        minw = max(150, alvo[2] * 0.15)  # lugar pequeno (DF, cidade): chega bem perto
+        n = 0
+        pendente = False
+        for tf, b in grupos:
+            v = ajusta_vb(b, W, H, pad=0.45, minw=minw)
+            if v[2] > alvo[2] * 0.8:
+                continue  # o foco ja ocupa quase o quadro todo: aproximar nao muda nada
+            t0 = max(t + 0.5, tf - 0.5)
+            dm = min(1.3, s.d - 0.3 - t0)  # foco no fim da fala: movimento mais curto, mas acontece
+            if dm < 0.7:
+                pendente = True  # ainda vem destaque no fim: a camera fica perto, sem abrir
+                break
+            if cur is not alvo and t0 - t > 6.5:
+                # muito tempo no mesmo foco: abre para o quadro geral no meio do caminho
+                ta = t + 2.5
+                vd = deriva(cur, ta - t, n)
+                mv.append((t, ta - t, cur, vd, "none"))
+                mv.append((ta, 1.4, vd, alvo, "power2.inOut"))
+                cur, t, n = alvo, ta + 1.4, n + 1
+            if abs(v[2] - cur[2]) < cur[2] * 0.15 and math.hypot(v[0] + v[2] / 2 - cur[0] - cur[2] / 2, v[1] + v[3] / 2 - cur[1] - cur[3] / 2) < cur[2] * 0.12:
+                continue  # ja esta enquadrado: nao repete o movimento
+            if t0 - t > 4.5:
+                # espera longa: a camera ja vai chegando perto (meio caminho), sem ficar parada
+                ta = t + min(2.2, (t0 - t) / 2 - 0.8)
+                meio_v = [a + (b - a) * 0.5 for a, b in zip(cur, v)]
+                vd = deriva(cur, ta - t, n)
+                mv.append((t, ta - t, cur, vd, "none"))
+                mv.append((ta, 1.6, vd, meio_v, "power2.inOut"))
+                cur, t, n = meio_v, ta + 1.6, n + 1
+            if t0 - t > 0.2:
+                vd = deriva(cur, t0 - t, n)
+                mv.append((t, t0 - t, cur, vd, "none"))
+                cur, n = vd, n + 1
+            mv.append((t0, dm, cur, v, "power2.inOut"))
+            cur, t = v, t0 + dm
+        resto = s.d - t
+        if cur is alvo and resto > 5.0 and not pendente:
+            ta = t + min(2.0, resto / 3)
+            perto = deriva(alvo, 1, 0)
+            perto = [perto[0] + perto[2] * 0.14, perto[1] + perto[3] * 0.14, perto[2] * 0.72, perto[3] * 0.72]
+            vd = deriva(cur, ta - t, n)
+            mv.append((t, ta - t, cur, vd, "none"))
+            mv.append((ta, 1.8, vd, perto, "power2.inOut"))
+            cur, t, n = perto, ta + 1.8, n + 1
+            resto = s.d - t
+        if not pendente and cur is not alvo and cur[2] < alvo[2] * 0.8 and resto > 5.0:
+            ta = t + min(2.5, resto / 2)
+            vd = deriva(cur, ta - t, n)
+            mv.append((t, ta - t, cur, vd, "none"))
+            mv.append((ta, 1.4, vd, alvo, "power2.inOut"))
+            cur, t, n = alvo, ta + 1.4, n + 1
+        if s.d - t > 0.1:
+            vd = deriva(cur, s.d - t, n)
+            mv.append((t, s.d - t, cur, vd, "none"))
+            cur = vd
+        return mv, cur
+
+    def mapa(s, alvo_vb, codes_vis, destaques=(), pontos=(), setas=(), rotulos=(), mundo=False, focos=()):
         W, H, u = s.W, s.H, s.u
         ini = s.cam_in or [alvo_vb[0] - alvo_vb[2] * 0.6, alvo_vb[1] - alvo_vb[3] * 0.6, alvo_vb[2] * 2.2, alvo_vb[3] * 2.2]
         if mundo:
@@ -276,13 +361,15 @@ class Cena:
         if dist > 1.2 * max(ini[2], alvo_vb[2]):
             meio = ajusta_vb(uniao([[ini[0], ini[1], ini[0] + ini[2], ini[1] + ini[3]],
                                     [alvo_vb[0], alvo_vb[1], alvo_vb[0] + alvo_vb[2], alvo_vb[1] + alvo_vb[3]]]), W, H, pad=0.02)
-        fimv = [alvo_vb[0] + alvo_vb[2] * 0.02, alvo_vb[1] + alvo_vb[3] * 0.02, alvo_vb[2] * 0.96, alvo_vb[3] * 0.96]
+        movs, fimv = s.plano_camera(ini, alvo_vb, meio, focos)
         s.cam_out = fimv
-        vistas = [ini, alvo_vb, fimv] + ([meio] if meio else [])
+        vistas = [ini, alvo_vb, fimv] + ([meio] if meio else []) + [m[3] for m in movs]
         cobre = uniao([[v[0], v[1], v[0] + v[2], v[1] + v[3]] for v in vistas])
         cobre_v = [cobre[0], cobre[1], cobre[2] - cobre[0], cobre[3] - cobre[1]]
         k = alvo_vb[2] / W  # unidades do mapa por pixel na vista final
-        mind = max(0.25, k * 1.2)
+        k_min = min(v[2] for v in vistas) / W  # vista mais proxima: o contorno precisa de detalhe para ela
+        mind = max(0.2, k_min * 1.2)
+        escalaveis = []  # (id, x, y): rotulos e pontos que nao podem crescer junto com o zoom
         # grade de lat/lon
         grade = []
         for lon in range(-180, 181, 15):
@@ -294,11 +381,22 @@ class Cena:
             rings, _, tudo = proj_ee(c)
             if intersecta(tudo, cobre_v):
                 terra.append(d_path(rings, mind=mind))
+        # divisas de estados dos paises em cena (quando a camera aproxima, a terra nao fica vazia)
+        pv = set(codes_vis) | {geo(dq[0]).get("pais") for dq in destaques if dq[0] in estados()}
+        divisas = []
+        for ce, ve in estados().items():
+            if ve.get("pais") in pv:
+                rings, _, tudo = proj_ee(ce)
+                if intersecta(tudo, cobre_v):
+                    divisas.append(d_path(rings, mind=mind))
         sid = f"{s.p}-map"
         g = [f'<path d="{"".join(grade)}" fill="none" stroke="{OC2}" stroke-width="1.2" vector-effect="non-scaling-stroke"/>',
              f'<path d="{"".join(terra)}" fill="{TERRA}" stroke="{BORDA}" stroke-width="{1.4*u:.1f}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>']
+        if divisas:
+            g.append(f'<path d="{"".join(divisas)}" fill="none" stroke="{FRACO}" stroke-width="{1.0*u:.1f}" stroke-opacity="0.55" stroke-dasharray="{4*u:.0f} {3*u:.0f}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>')
         fs = lambda px: px * u * k  # noqa: E731  tamanho em px de tela -> unidades do mapa
         defs = []
+        cores_usadas = {}
         for i, dq in enumerate(destaques):
             code, nome_cor, rot, t = dq[:4]
             troca = dq[4] if len(dq) > 4 else None  # (nova_cor, t): o territorio muda de dono
@@ -315,9 +413,14 @@ class Cena:
                 s.js.append(f'tl.fromTo("#{pid}", {{ attr: {{ patternTransform: "rotate(45) translate(0 0)" }} }}, {{ attr: {{ patternTransform: "rotate(45) translate({lw*2*max(1, int(s.d)):.2f} 0)" }}, duration: {max(1.0, s.d - t):.2f}, ease: "none" }}, {t});')
             else:
                 c = cor(nome_cor, i)
+                # estado com a mesma cor do pais destacado em volta some dentro dele: troca para a proxima cor
+                pai = geo(code).get("pais") if code in estados() else None
+                if pai and cores_usadas.get(pai) == c:
+                    c = next((CORES[o] for o in ORDEM if CORES[o] not in cores_usadas.values()), CORES["vinho"])
+                cores_usadas[code] = c
             g.append(f'<path id="{e}" d="{dp}" fill="{c}" stroke="{PAPEL}" stroke-width="{2.5*u:.1f}" stroke-linejoin="round" vector-effect="non-scaling-stroke" opacity="0"/>')
             s.js.append(f'tl.fromTo("#{e}", {{ opacity: 0 }}, {{ opacity: 1, duration: 0.5, ease: "power2.out" }}, {t});')
-            s.js.append(f'tl.fromTo("#{e}", {{ opacity: 1 }}, {{ opacity: 0.82, duration: 0.35, yoyo: true, repeat: 1, ease: "sine.inOut" }}, {t + 0.55});')
+            s.js.append(f'tl.to("#{e}", {{ opacity: 0.82, duration: 0.35, yoyo: true, repeat: 1, ease: "sine.inOut" }}, {t + 0.55});')
             if troca:
                 nova, tt = troca
                 tt = max(tt, t + 0.9)
@@ -331,27 +434,56 @@ class Cena:
                 s.js.append(f'tl.to("#{eo}", {{ opacity: 0.35, duration: 0.6 }}, {tt + 1.5});')
         if defs:
             g.insert(0, "<defs>" + "".join(defs) + "</defs>")
+        ocupado = []  # caixas [x0, y0, x1, y1] ja usadas por rotulos e pontos (nada se encavala)
+
+        def bate(b):
+            return sum(max(0, min(b[2], o[2]) - max(b[0], o[0])) * max(0, min(b[3], o[3]) - max(b[1], o[1])) for o in ocupado)
+
+        for i, (txt, lat, lon, t) in enumerate(pontos):
+            x, y = ee(lon, lat)
+            ocupado.append([x - fs(16), y - fs(16), x + fs(16), y + fs(16)])
+        nomes_pontos = {norm(str(pt[0])) for pt in pontos}
         for code, txt, t, forte in rotulos:
+            if norm(str(txt)) in nomes_pontos:
+                continue  # estado com o mesmo nome da cidade marcada (Rio de Janeiro): fica so o nome da cidade
             p = geo(code)
             x, y = ee(p["lx"], p["ly"])
             e = s.uid("rt")
-            f = fs(34 if forte else 24)
+            f = fs(36 if forte else 28)
+            lw, lh = len(str(txt)) * f * 0.78, f * 1.1
+            # se o centro do territorio ja tem um ponto, o nome do territorio sobe ou desce
+            for dy in (0, -lh * 1.5, lh * 1.5, -lh * 2.8, lh * 2.8):
+                if bate([x - lw / 2, y + dy - lh / 2, x + lw / 2, y + dy + lh / 2]) == 0:
+                    break
+            else:
+                dy = 0
+            y0 = y
+            y += dy
+            ocupado.append([x - lw / 2, y - lh / 2, x + lw / 2, y + lh / 2])
             g.append(f'<text id="{e}" x="{x:.1f}" y="{y:.1f}" text-anchor="middle" dominant-baseline="middle" font-family="{FL}" font-weight="800" font-size="{f:.2f}" letter-spacing="{f*0.06:.2f}" fill="{TINTA if forte else FRACO}" stroke="{TERRA if not forte else PAPEL}" stroke-width="{f*0.22:.2f}" paint-order="stroke" opacity="0">{esc(txt, True)}</text>')
             s.js.append(f'tl.fromTo("#{e}", {{ opacity: 0 }}, {{ opacity: 1, duration: 0.4 }}, {t});')
+            escalaveis.append((e, x, y0))  # escala em volta do territorio: o deslocamento encolhe junto no zoom
         for i, (txt, lat, lon, t) in enumerate(pontos):
             x, y = ee(lon, lat)
             e = s.uid("pt")
             r = fs(13)
             f = fs(30)
+            lw, lh = len(str(txt)) * f * 0.78, f * 1.1
             dx = r * 1.8
-            # rotulo vira para a esquerda se for passar da borda direita do quadro final
-            anc = "start"
-            if x + dx + len(str(txt)) * f * 0.66 > alvo_vb[0] + alvo_vb[2] * 0.96:
-                dx, anc = -dx, "end"
+            limite = alvo_vb[0] + alvo_vb[2] * 0.96
+            # posicao do nome: direita, esquerda, acima ou abaixo do ponto, a que nao bate em outro nome
+            opcoes = [(x + dx, y, "start", [x + dx, y - lh / 2, x + dx + lw, y + lh / 2]),
+                      (x - dx, y, "end", [x - dx - lw, y - lh / 2, x - dx, y + lh / 2]),
+                      (x, y - r * 2.4, "middle", [x - lw / 2, y - r * 2.4 - lh / 2, x + lw / 2, y - r * 2.4 + lh / 2]),
+                      (x, y + r * 2.6, "middle", [x - lw / 2, y + r * 2.6 - lh / 2, x + lw / 2, y + r * 2.6 + lh / 2])]
+            opcoes = [o for o in opcoes if o[3][2] <= limite and o[3][0] >= alvo_vb[0] + alvo_vb[2] * 0.04] or opcoes
+            tx, ty, anc, bx = min(opcoes, key=lambda o: (bate(o[3]), opcoes.index(o)))
+            ocupado.append(bx)
             g.append(f'<g id="{e}" opacity="0"><circle cx="{x:.1f}" cy="{y:.1f}" r="{r*2.6:.2f}" fill="none" stroke="{CORES["vinho"]}" stroke-width="{r*0.35:.2f}" id="{e}r"/>'
                      f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.2f}" fill="{CORES["vinho"]}" stroke="{PAPEL}" stroke-width="{r*0.4:.2f}"/>'
-                     f'<text x="{x+dx:.1f}" y="{y:.1f}" text-anchor="{anc}" dominant-baseline="middle" font-family="{FL}" font-weight="800" font-size="{f:.2f}" fill="{TINTA}" stroke="{PAPEL}" stroke-width="{f*0.25:.2f}" paint-order="stroke">{esc(txt, True)}</text></g>')
+                     f'<text x="{tx:.1f}" y="{ty:.1f}" text-anchor="{anc}" dominant-baseline="middle" font-family="{FL}" font-weight="800" font-size="{f:.2f}" fill="{TINTA}" stroke="{PAPEL}" stroke-width="{f*0.25:.2f}" paint-order="stroke">{esc(txt, True)}</text></g>')
             s.js.append(f'tl.fromTo("#{e}", {{ opacity: 0 }}, {{ opacity: 1, duration: 0.3 }}, {t});')
+            escalaveis.append((e, x, y))
             rep_n = max(0, int((s.d - t - 1.2) / 1.8))
             s.js.append(f'tl.fromTo("#{e}r", {{ attr: {{ r: {r:.2f} }}, opacity: 1 }}, {{ attr: {{ r: {r*3.2:.2f} }}, opacity: 0, duration: 1.1, ease: "power2.out", repeat: {rep_n}, repeatDelay: 0.7 }}, {t});')
         for i, (de, para, rot, t) in enumerate(setas):
@@ -374,16 +506,16 @@ class Cena:
                 g.append(f'<text id="{er}" x="{cxq:.1f}" y="{cyq:.1f}" text-anchor="middle" font-family="{FL}" font-weight="800" font-size="{f:.2f}" fill="{CORES["amarelo"]}" stroke="{OC}" stroke-width="{f*0.3:.2f}" paint-order="stroke" opacity="0">{esc(rot, True)}</text>')
                 s.js.append(f'tl.fromTo("#{er}", {{ opacity: 0 }}, {{ opacity: 1, duration: 0.3 }}, {t + 0.8});')
         s.back.append(f'<svg id="{sid}" viewBox="{vbs(ini)}" preserveAspectRatio="xMidYMid slice" style="position:absolute;left:0;top:0;width:{W}px;height:{H}px">{"".join(g)}</svg>')
-        if meio:
-            s.js.append(f'tl.fromTo("#{sid}", {{ attr: {{ viewBox: "{vbs(ini)}" }} }}, {{ attr: {{ viewBox: "{vbs(meio)}" }}, duration: 0.9, ease: "power2.in" }}, 0);')
-            s.js.append(f'tl.to("#{sid}", {{ attr: {{ viewBox: "{vbs(alvo_vb)}" }}, duration: 1.1, ease: "power2.out" }}, 0.9);')
-            t_fim = 2.0
-        else:
-            s.js.append(f'tl.fromTo("#{sid}", {{ attr: {{ viewBox: "{vbs(ini)}" }} }}, {{ attr: {{ viewBox: "{vbs(alvo_vb)}" }}, duration: 1.6, ease: "power2.inOut" }}, 0);')
-            t_fim = 1.6
-        if s.d > t_fim + 0.2:
-            s.js.append(f'tl.to("#{sid}", {{ attr: {{ viewBox: "{vbs(fimv)}" }}, duration: {s.d - t_fim:.2f}, ease: "none" }}, {t_fim});')
-        return t_fim
+        # rotulos e pontos crescem so um pouco quando a camera aproxima (senao viram letreiro gigante)
+        esc_k = lambda v: (v[2] / alvo_vb[2]) ** 0.78  # noqa: E731
+        for e, x, y in escalaveis:
+            s.js.append(f'tl.set("#{e}", {{ scale: {esc_k(ini):.4f}, svgOrigin: "{x:.1f} {y:.1f}" }}, 0);')
+        for t0, dur, v0, v1, ease in movs:
+            s.js.append(f'tl.fromTo("#{sid}", {{ attr: {{ viewBox: "{vbs(v0)}" }} }}, {{ attr: {{ viewBox: "{vbs(v1)}" }}, duration: {dur:.2f}, ease: "{ease}", immediateRender: false }}, {t0:.2f});')
+            if abs(esc_k(v0) - esc_k(v1)) > 0.01:
+                for e, x, y in escalaveis:
+                    s.js.append(f'tl.fromTo("#{e}", {{ scale: {esc_k(v0):.4f} }}, {{ scale: {esc_k(v1):.4f}, svgOrigin: "{x:.1f} {y:.1f}", duration: {dur:.2f}, ease: "{ease}", immediateRender: false }}, {t0:.2f});')
+        return movs[1][0] if meio else 1.6
 
     # ---------- legenda palavra por palavra (Shorts) ----------
     def karaoke(s, texto):
@@ -411,7 +543,7 @@ class Cena:
             txt = " ".join(ws[i] for i in b)
             fs = fit(txt, W - 140 * u, 92 * u, k=0.62, minimo=54 * u)
             spans = "".join(f'<span id="{e}w{j}" style="color:#ffffff">{esc(ws[i], True)} </span>' for j, i in enumerate(b))
-            s.front.append(f'<div id="{e}" style="position:absolute;left:{70*u:.0f}px;top:{250*u:.0f}px;width:{W - 140*u:.0f}px;text-align:center;'
+            s.topo.append(f'<div id="{e}" style="position:absolute;left:{70*u:.0f}px;top:{250*u:.0f}px;width:{W - 140*u:.0f}px;text-align:center;'
                            f'font-family:\'{FT}\';font-weight:900;font-size:{fs:.0f}px;line-height:1.1;-webkit-text-stroke:{9*u:.0f}px {OC};paint-order:stroke fill;opacity:0" data-layout-allow-overlap>{spans}</div>')
             s.js.append(f'tl.set("#{e}", {{ opacity: 1 }}, {t0});')
             s.js.append(f'tl.fromTo("#{e}", {{ scale: 0.85 }}, {{ scale: 1, duration: 0.12, ease: "back.out(2)" }}, {t0});')
@@ -423,9 +555,22 @@ class Cena:
                     s.js.append(f'tl.set("#{e}w{j}", {{ color: "#ffffff" }}, {ini[b[j + 1]]});')
 
     # ---------- html ----------
-    def html(s, fundo=True):
-        grade = "" if not fundo else f'<div style="position:absolute;inset:0;{fundo_css(s.u)}"></div>'
-        body = "\n    ".join(([grade] if grade else []) + s.back + s.front)
+    def html(s, fundo=True, mov=True):
+        """mov: a cena inteira se aproxima devagar com uma leve deriva (camera viva); o fundo anda sempre."""
+        u = s.u
+        lado = 1 if sum(map(ord, s.p)) % 2 else -1
+        grade = ""
+        if fundo:
+            m = 120 * u
+            grade = f'<div id="{s.p}-grade" style="position:absolute;left:{-m:.0f}px;top:{-m:.0f}px;width:{s.W + 2*m:.0f}px;height:{s.H + 2*m:.0f}px;{fundo_css(u)}"></div>'
+            if mov:
+                s.js.append(f'tl.fromTo("#{s.p}-grade", {{ x: 0, y: 0 }}, {{ x: {lado * m * 0.5:.0f}, y: {-m * 0.3:.0f}, duration: {s.d:.2f}, ease: "none" }}, 0);')
+        conteudo = s.back + s.front
+        if mov and conteudo:
+            conteudo = [f'<div id="{s.p}-cam" style="position:absolute;left:0;top:0;width:{s.W}px;height:{s.H}px">' + "\n".join(conteudo) + "</div>"]
+            z = 1 + min(0.07, 0.006 * s.d)
+            s.js.append(f'tl.fromTo("#{s.p}-cam", {{ scale: 1, x: 0, y: 0 }}, {{ scale: {z:.3f}, x: {lado * 22 * u:.0f}, y: {-10 * u:.0f}, duration: {s.d:.2f}, ease: "sine.inOut" }}, 0);')
+        body = "\n    ".join(([grade] if grade else []) + conteudo + s.topo)
         return f"""<template>
   <style>#root {{ position: absolute; inset: 0; background: {OC}; overflow: hidden; }}</style>
   <div id="root" data-composition-id="{s.p}" data-width="{s.W}" data-height="{s.H}">
@@ -503,7 +648,11 @@ def t_mapa(c, d):
             if (b[2] - b[0]) > alvo[2] * 0.06:
                 rot.append((code, geo(code)[LG], tf, False))
                 vistos.add(code)
-    c.mapa(alvo, codes, destaques, pontos, setas, rot)
+    # focos da camera: cada destaque, ponto ou seta, no momento em que a fala chega nele
+    focos = [(h[3], proj_ee(h[0])[1]) for h in destaques]
+    focos += [(t, [*ee(lo, la)] * 2) for _, la, lo, t in pontos]
+    focos += [(t, uniao([[*ee(de[1], de[0])] * 2, [*ee(pa[1], pa[0])] * 2])) for de, pa, _, t in setas]
+    c.mapa(alvo, codes, destaques, pontos, setas, rot, focos=focos)
     c.legenda(d.get("legenda"), max(tf, c.T(d.get("legenda_gatilho"), tf + 0.3)))
 
 
@@ -571,7 +720,7 @@ def t_silhueta(c, d):
     c.anim(e, 1.0)
     if num:
         e = c.uid("num")
-        c.front.append(f'<div id="{e}" style="position:absolute;left:{tx:.0f}px;top:{ty + (110 if c.vert else 150)*u:.0f}px;width:{tw:.0f}px;text-align:{al};font-family:\'{FT}\';font-weight:900;font-size:{fit(num, tw, 150*u, k=0.62):.0f}px;line-height:1;color:{CORES["amarelo"]}">{esc(num, True)}</div>')
+        c.front.append(f'<div id="{e}" style="position:absolute;left:{tx:.0f}px;top:{ty + (110 if c.vert else (250 if band else 150))*u:.0f}px;width:{tw:.0f}px;text-align:{al};font-family:\'{FT}\';font-weight:900;font-size:{fit(num, tw, 150*u, k=0.62):.0f}px;line-height:1;color:{CORES["amarelo"]}">{esc(num, True)}</div>')
         c.anim(e, max(1.4, c.T(d.get("gatilho"), 1.4)), "{ opacity: 0, scale: 0.6 }", '{ opacity: 1, scale: 1, duration: 0.5, ease: "back.out(1.7)" }')
     if leg:
         c.legenda(leg, 1.8)
@@ -637,7 +786,9 @@ def t_numero(c, d):
     u, W, H = c.u, c.W, c.H
     tg = c.T(d.get("gatilho"), 0.4)
     t = min(tg, 0.6)  # numero entra logo (nada de tela vazia); a contagem termina quando a fala chega nele
-    tr = max(t + 0.05, tg - 1.0)
+    # o contador comeca a rolar assim que o numero entra (nunca fica parado em "000") e assenta quando a fala chega nele
+    tr = max(t + 0.15, tg - 6.0)
+    rola = max(1.1, min(6.0, tg - tr))
     code = iso(d.get("pais"))
     band = c.bandeira(code) if code else None
     if band:
@@ -660,7 +811,7 @@ def t_numero(c, d):
             ed = f"{e}d{nd}"
             nd += 1
             partes.append(f"<span style='display:inline-block;height:1em;line-height:1;overflow:hidden;clip-path:inset(0);vertical-align:top'><span id='{ed}' style='display:block'>{fita}</span></span>")
-            c.js.append(f'tl.fromTo("#{ed}", {{ y: 0 }}, {{ y: "-{voltas * 10 + v}em", duration: {1.1 + 0.15 * min(pos, 3):.2f}, ease: "power3.out" }}, {tr:.2f});')
+            c.js.append(f'tl.fromTo("#{ed}", {{ y: 0 }}, {{ y: "-{voltas * 10 + v}em", duration: {rola + 0.15 * min(pos, 3):.2f}, ease: "{"power3.out" if rola < 2 else "power2.inOut"}" }}, {tr:.2f});')
         else:
             partes.append(esc(ch) if ch != " " else "&nbsp;")
     c.front.append(f'<div id="{e}" style="position:absolute;left:0;top:{H*0.5 - 140*u:.0f}px;width:{W}px;text-align:center;font-family:\'{FT}\';font-weight:900;font-size:{fs:.0f}px;line-height:1;height:1em;color:{CORES["amarelo"]};font-variant-numeric:lining-nums tabular-nums">{"".join(partes)}</div>')
@@ -692,6 +843,7 @@ def t_linha(c, d):
     else:
         c.back.append(f'<div id="{c.p}-eixo" style="position:absolute;left:{160*u:.0f}px;top:{H*0.5:.0f}px;width:{W - 320*u:.0f}px;height:{8*u:.0f}px;background:{TEXTO};transform-origin:left center"></div>')
         c.js.append(f'tl.fromTo("#{c.p}-eixo", {{ scaleX: 0 }}, {{ scaleX: 1, duration: 0.8, ease: "power2.inOut" }}, 0.1);')
+    marcas = []
     for i, (it, tt) in enumerate(zip(its, ts)):
         e = c.uid("ano")
         ano, leg = str(it.get("ano") or ""), str(it.get("legenda") or "")
@@ -707,7 +859,22 @@ def t_linha(c, d):
             c.front.append(f'<div id="{e}" style="position:absolute;left:{x:.0f}px;top:{H*0.5 - 16*u:.0f}px;width:{w:.0f}px;text-align:center">{dot}'
                            f'<div style="margin-top:{24*u:.0f}px;font-family:\'{FT}\';font-weight:900;font-size:{fit(ano, w, 110*u, k=0.6):.0f}px;line-height:1;color:{CORES["amarelo"]}">{esc(ano)}</div>'
                            f'<div style="margin-top:{10*u:.0f}px;font-family:\'{FL}\';font-weight:800;font-size:{fit(leg, w - 30*u, 38*u, k=0.62):.0f}px;color:{TEXTO};letter-spacing:0.06em">{esc(leg, True)}</div></div>')
-        c.anim(e, c.T(it.get("gatilho"), tt) if i else min(0.6, c.T(it.get("gatilho"), tt)))
+        ti = c.T(it.get("gatilho"), tt) if i else min(0.6, c.T(it.get("gatilho"), tt))
+        c.anim(e, ti)
+        if c.vert:
+            marcas.append((ti, x0 + 4 * u, H * 0.27 + (H * 0.55) * (i + 0.5) / n))
+        else:
+            marcas.append((ti, 160 * u + (i + 0.5) * (W - 320 * u) / n, H * 0.5 + 4 * u))
+    # marcador que anda pelo eixo de um ano ao outro, acompanhando a fala
+    em = c.uid("cur")
+    r = 18 * u
+    t0, x, y = marcas[0]
+    c.front.append(f'<div id="{em}" style="position:absolute;left:{x - r:.0f}px;top:{y - r:.0f}px;width:{2*r:.0f}px;height:{2*r:.0f}px;border-radius:50%;background:{CORES["amarelo"]};box-shadow:0 0 {30*u:.0f}px {CORES["amarelo"]};opacity:0"></div>')
+    c.js.append(f'tl.fromTo("#{em}", {{ opacity: 0, scale: 0.3 }}, {{ opacity: 1, scale: 1, duration: 0.4, ease: "back.out(2)" }}, {t0 + 0.3:.2f});')
+    for (ta, xa, ya), (tb, xb, yb) in zip(marcas, marcas[1:]):
+        dur = max(0.6, min(1.6, tb - ta - 0.2))
+        c.js.append(f'tl.to("#{em}", {{ x: {xb - x:.0f}, y: {yb - y:.0f}, duration: {dur:.2f}, ease: "power2.inOut" }}, {max(ta + 0.5, tb - dur + 0.1):.2f});')
+    c.js.append(f'tl.to("#{em}", {{ scale: 1.35, duration: 0.6, yoyo: true, repeat: {max(1, int(c.d / 1.2))}, ease: "sine.inOut" }}, {t0 + 0.8:.2f});')
 
 
 def t_titulo(c, d):
@@ -1044,7 +1211,8 @@ def montar_cena(pid, d_cena, narr, vd, W, H, cam, assets, legenda=False):
         TIPOS[tipo](c, spec)
         if legenda:
             c.karaoke(narr)
-        return c.html(fundo=tipo != "espaco"), tipo, (c.cam_out if tipo in ("mapa", "mundo") else cam)
+        mapa = tipo in ("mapa", "mundo")
+        return c.html(fundo=tipo != "espaco", mov=not mapa), tipo, (c.cam_out if mapa else cam)
     except Exception as e:  # noqa: BLE001
         print(f"cena {pid}: tipo {tipo!r} falhou ({type(e).__name__}: {e}); usando titulo", flush=True)
         c = Cena(pid, d, narr, vd, W, H, None, assets)
@@ -1078,6 +1246,45 @@ def capitulo_html(pid, n, titulo, W, H):
 """
 
 
+def transicoes_html(cortes, total, W, H):
+    """painel que varre a tela na troca de cena (no lugar do corte seco). Cobre o corte por ~0,15 s; a direcao alterna."""
+    u = min(W, H) / 1080
+    faixa, corpo = CORES["amarelo"], OC2 if MARCA != "bvamr" else CORES["azul"]
+    els, js = [], []
+    for k, t in enumerate(cortes):
+        e = f"tr{k}"
+        modo = k % 3
+        if modo < 2:  # horizontal: esquerda->direita ou direita->esquerda
+            sx = 1 if modo == 0 else -1
+            ww = W + 60 * u
+            els.append(f'<div id="{e}" style="position:absolute;left:0;top:0;width:{ww:.0f}px;height:{H}px;opacity:0" data-layout-allow-overflow>'
+                       f'<div style="position:absolute;{"right" if sx > 0 else "left"}:0;top:0;width:{30*u:.0f}px;height:{H}px;background:{faixa}"></div>'
+                       f'<div style="position:absolute;{"left" if sx > 0 else "right"}:0;top:0;width:{ww - 30*u:.0f}px;height:{H}px;background:{corpo}"></div></div>')
+            js.append(f'tl.fromTo("#{e}", {{ x: {-sx * ww:.0f}, opacity: 1 }}, {{ x: 0, opacity: 1, duration: 0.26, ease: "power2.in" }}, {t - 0.26:.2f});')
+            js.append(f'tl.to("#{e}", {{ x: {sx * ww:.0f}, duration: 0.3, ease: "power2.out" }}, {t + 0.04:.2f});')
+            js.append(f'tl.set("#{e}", {{ opacity: 0 }}, {t + 0.36:.2f});')
+        else:  # vertical, de cima para baixo
+            hh = H + 60 * u
+            els.append(f'<div id="{e}" style="position:absolute;left:0;top:0;width:{W}px;height:{hh:.0f}px;opacity:0" data-layout-allow-overflow>'
+                       f'<div style="position:absolute;left:0;bottom:0;width:{W}px;height:{30*u:.0f}px;background:{faixa}"></div>'
+                       f'<div style="position:absolute;left:0;top:0;width:{W}px;height:{hh - 30*u:.0f}px;background:{corpo}"></div></div>')
+            js.append(f'tl.fromTo("#{e}", {{ y: {-hh:.0f}, opacity: 1 }}, {{ y: 0, opacity: 1, duration: 0.26, ease: "power2.in" }}, {t - 0.26:.2f});')
+            js.append(f'tl.to("#{e}", {{ y: {hh:.0f}, duration: 0.3, ease: "power2.out" }}, {t + 0.04:.2f});')
+            js.append(f'tl.set("#{e}", {{ opacity: 0 }}, {t + 0.36:.2f});')
+    return f"""<template>
+  <style>#root {{ position: absolute; inset: 0; overflow: hidden; pointer-events: none; }}</style>
+  <div id="root" data-composition-id="trans" data-width="{W}" data-height="{H}" data-layout-allow-overlap>
+    {"".join(els)}
+  </div>
+  <script>
+    const tl = gsap.timeline({{ paused: true }});
+    {chr(10).join("    " + j for j in js).strip()}
+    window.__timelines["trans"] = tl;
+  </script>
+</template>
+"""
+
+
 def raiz_html(total, hosts, audios, W, H):
     return f"""<!doctype html>
 <html lang="pt-BR">
@@ -1104,6 +1311,7 @@ def montar_projeto(pasta, cenas, duracoes, capitulos=None, W=1920, H=1080, audio
     capitulos = capitulos or {}
     os.makedirs(f"{pasta}/compositions", exist_ok=True)
     t, hosts, audios, marcas, tipos, cam, assets = 0.0, [], [], [], [], None, set()
+    cortes = []
     for i, (c, vd) in enumerate(zip(cenas, duracoes)):
         if i in capitulos:
             n, tit = capitulos[i]
@@ -1116,6 +1324,8 @@ def montar_projeto(pasta, cenas, duracoes, capitulos=None, W=1920, H=1080, audio
                 t = round(t + CARD, 2)
         pid = f"c{i}"
         h, tipo, cam = montar_cena(pid, c.get("cena"), c.get("narration", ""), vd, W, H, cam, assets, legenda)
+        if i > 0 and i not in capitulos and not (tipo in ("mapa", "mundo") and tipos[-1] in ("mapa", "mundo")):
+            cortes.append(t)  # entre dois mapas a camera ja voa de um para o outro: sem painel
         tipos.append(tipo)
         d = round(vd + 0.45, 2)
         open(f"{pasta}/compositions/{pid}.html", "w").write(h)
@@ -1126,6 +1336,9 @@ def montar_projeto(pasta, cenas, duracoes, capitulos=None, W=1920, H=1080, audio
     os.makedirs(f"{pasta}/assets/bandeiras", exist_ok=True)
     for a in assets:
         shutil.copy(f"{AQUI}/geo/bandeiras/{a}.svg", f"{pasta}/assets/bandeiras/{a}.svg")
+    if cortes:
+        open(f"{pasta}/compositions/trans.html", "w").write(transicoes_html(cortes, t, W, H))
+        hosts.append(f'<div id="trans" data-composition-id="trans" data-composition-src="compositions/trans.html" data-start="0" data-duration="{t}" data-track-index="2" data-track-kind="graphics" data-width="{W}" data-height="{H}" style="z-index:5"></div>')
     open(f"{pasta}/index.html", "w").write(raiz_html(t, hosts, audios, W, H))
     json.dump({"$schema": "https://hyperframes.heygen.com/schema/hyperframes.json",
                "paths": {"blocks": "compositions", "components": "compositions/components", "assets": "assets"}},
