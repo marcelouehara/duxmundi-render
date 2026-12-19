@@ -33,6 +33,8 @@ ESTILO = {
                  "clear shapes, a sense of place and landscape, high contrast."),
     "futebolraiz": ("Vintage illustration of 1970s and 1980s football, warm faded film colours, grain, stadium atmosphere, "
                     "players seen from behind or far away, no recognisable faces, no club crests, no sponsor logos, plain advertising boards with no writing."),
+    "tec": ("Clean modern 3D isometric tech illustration for a technology explainer thumbnail, deep navy blue background, "
+            "glowing cyan and amber accents, crisp shapes, one clear object or device as the hero, soft studio light, high contrast."),
     "bvamr": ("Crude MS Paint mouse drawing, thick wobbly black outlines, flat bright colours, no shading, no 3D. "
               "Use the mascot from the reference image exactly (round WHITE bald head, keep the head white, band-aid, red necktie), "
               "big expressive reaction."),
@@ -44,11 +46,12 @@ PALETAS = {
     "dustlight": [("#fff6e4", "#f2b544"), ("#f2b544", "#fff6e4"), ("#fff6e4", "#e0562c")],
     "duxmundi": [("#ffffff", "#FBE369"), ("#FBE369", "#ffffff"), ("#ffffff", "#f6c9d3")],
     "futebolraiz": [("#efe6d2", "#e8b931"), ("#e8b931", "#efe6d2"), ("#efe6d2", "#ff7a45")],
+    "tec": [("#ffffff", "#4cc9f0"), ("#4cc9f0", "#ffffff"), ("#ffffff", "#ffd166")],
     "bvamr": [("#1b1b1b", "#e63946"), ("#1b1b1b", "#2b6cd4"), ("#1b1b1b", "#2a9d5c")],
 }
 FONTE = {"dustlight": ("'Playfair Display'", 900, 0.60), "duxmundi": ("Montserrat", 900, 0.66),
-         "futebolraiz": ("'League Gothic'", 400, 0.42), "bvamr": ("Nunito", 900, 0.66)}
-MARCA_NOME = {"dustlight": "DUSTLIGHT FILMS", "duxmundi": "DUX MUNDI", "futebolraiz": "FUTEBOL RAIZ", "bvamr": "BEM-VINDO AO MUNDO REAL"}
+         "futebolraiz": ("'League Gothic'", 400, 0.42), "bvamr": ("Nunito", 900, 0.66), "tec": ("Outfit", 800, 0.62)}
+MARCA_NOME = {"dustlight": "DUSTLIGHT FILMS", "duxmundi": "DUX MUNDI", "futebolraiz": "FUTEBOL RAIZ", "bvamr": "BEM-VINDO AO MUNDO REAL", "tec": "DUX TECH"}
 
 
 def _http(url, corpo=None, cab=None, metodo=None, tempo=60):

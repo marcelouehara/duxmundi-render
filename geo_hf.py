@@ -49,9 +49,21 @@ if MARCA == "bvamr":
     FRACO, BRILHO, VIZINHO = "#8a8170", "#f6e3b4", "#f4a3a8"
     NOME_MARCA, TXT_CAP = "BEM-VINDO AO MUNDO REAL", "CAPÍTULO"
     FT, FL = "Nunito", "Nunito"
+if MARCA == "tec":
+    # canal de tecnologia (nome a definir): planta de engenharia. Azul marinho com quadriculado, traco claro, ciano de destaque.
+    OC, OC2, TERRA, BORDA, PAPEL, TINTA = "#0b1730", "#1a2d55", "#e8f1ff", "#0b1730", "#e8f1ff", "#0b1730"
+    CORES = {"vinho": "#ff6b6b", "amarelo": "#4cc9f0", "rosa": "#ffd166", "roxo": "#b18cff", "claro": "#80ed99",
+             "terracota": "#ff6b6b", "mostarda": "#4cc9f0", "verde": "#80ed99", "azul": "#4cc9f0",
+             "vermelho": "#ff6b6b", "laranja": "#ffa45b", "ciano": "#4cc9f0", "ambar": "#ffd166", "violeta": "#b18cff"}
+    FRACO, BRILHO, VIZINHO = "#6f86b8", "#1a2d55", "#24396a"
+    NOME_MARCA, TXT_CAP = "DUX TECH", "CAPÍTULO"
+    FT, FL = "Outfit", "JetBrains Mono"
 TEXTO = TINTA if MARCA == "bvamr" else PAPEL  # texto direto sobre o fundo
-# caderno (BVAMR): tudo e desenhado a caneta na hora (Vivus em modo manual, guiado pela timeline: deterministico)
+# caderno (BVAMR) e planta (tec): tudo e desenhado a caneta na hora (Vivus em modo manual, guiado pela timeline: deterministico)
 CADERNO = MARCA == "bvamr" and os.environ.get("CADERNO", "1") == "1"
+TEC = MARCA == "tec"  # Dux Tech: painel tecnico (decodifica, placar, isometrico, pixels); nada feito a mao
+TRACO = PAPEL if MARCA == "tec" else TINTA  # cor da caneta: clara no fundo escuro
+FLUBBER = "https://cdn.jsdelivr.net/npm/flubber@0.4.2/build/flubber.min.js"
 VIVUS = "https://cdn.jsdelivr.net/npm/vivus@0.4.6/dist/vivus.min.js"
 
 
@@ -86,6 +98,10 @@ CARD = 3.0
 
 def fundo_css(u):
     """fundo de cena: grade escura (Dux Mundi/Dustlight) ou folha de caderno (BVAMR)."""
+    if MARCA == "tec":
+        return (f"background:{OC};background-image:linear-gradient({OC2} 2px, transparent 2px),linear-gradient(90deg, {OC2} 2px, transparent 2px),"
+                f"linear-gradient(rgba(120,160,230,0.10) 1px, transparent 1px),linear-gradient(90deg, rgba(120,160,230,0.10) 1px, transparent 1px);"
+                f"background-size:{200*u:.0f}px {200*u:.0f}px, {200*u:.0f}px {200*u:.0f}px, {40*u:.0f}px {40*u:.0f}px, {40*u:.0f}px {40*u:.0f}px;background-position:center center")
     if MARCA == "bvamr":
         return (f"background:{OC};background-image:linear-gradient(90deg, transparent {150*u:.0f}px, #f2a7a7 {150*u:.0f}px, #f2a7a7 {154*u:.0f}px, transparent {154*u:.0f}px),"
                 f"linear-gradient({OC2} 2px, transparent 2px);background-size:100% 100%, 100% {64*u:.0f}px")
@@ -296,6 +312,8 @@ class Cena:
     def legenda(s, txt, t):
         if not txt:
             return
+        if TEC and not s.vert:
+            return tec_legenda(s, txt, t)
         e = s.uid("leg")
         u = s.u
         fs = fit(txt, (s.W - 240 * u) , 46 * u, k=0.6, minimo=26 * u)
@@ -609,6 +627,18 @@ class Cena:
             grade = f'<div id="{s.p}-grade" style="position:absolute;left:{-m:.0f}px;top:{-m:.0f}px;width:{s.W + 2*m:.0f}px;height:{s.H + 2*m:.0f}px;{fundo_css(u)}"></div>'
             if mov:
                 s.js.append(f'tl.fromTo("#{s.p}-grade", {{ x: 0, y: 0 }}, {{ x: {lado * m * 0.5:.0f}, y: {-m * 0.3:.0f}, duration: {s.d:.2f}, ease: "none" }}, 0);')
+        if fundo and TEC:
+            sc = f"{s.p}-scan"
+            grade += (f'<div id="{sc}" style="position:absolute;left:0;top:{-200*u:.0f}px;width:{s.W}px;height:{180*u:.0f}px;'
+                      f'background:linear-gradient(transparent, rgba(76,201,240,0.07), transparent)"></div>')
+            s.js.append(f'tl.fromTo("#{sc}", {{ y: 0 }}, {{ y: {s.H + 400*u:.0f}, duration: {max(2.0, s.d):.2f}, ease: "none" }}, 0);')
+            rnd = random.Random(_semente(s.p))
+            for k in range(7):
+                gx = s.W / 2 + rnd.randint(-4, 4) * 200 * u
+                gy = s.H / 2 + rnd.randint(-2, 2) * 200 * u
+                en = f"{s.p}-no{k}"
+                grade += f'<div id="{en}" style="position:absolute;left:{gx - 6*u:.0f}px;top:{gy - 6*u:.0f}px;width:{12*u:.0f}px;height:{12*u:.0f}px;background:{CORES["amarelo"]};opacity:0;box-shadow:0 0 {14*u:.0f}px {CORES["amarelo"]}"></div>'
+                s.js.append(f'tl.fromTo("#{en}", {{ opacity: 0 }}, {{ opacity: 0.8, duration: 0.4, yoyo: true, repeat: {max(1, int(s.d / 1.6))}, repeatDelay: {0.6 + 0.2 * k:.1f}, ease: "sine.inOut" }}, {0.2 + 0.37 * k:.2f});')
         conteudo = s.back + s.front
         if mov and conteudo:
             conteudo = [f'<div id="{s.p}-cam" style="position:absolute;left:0;top:0;width:{s.W}px;height:{s.H}px">' + "\n".join(conteudo) + "</div>"]
@@ -824,6 +854,8 @@ def t_bandeiras(c, d):
 
 
 def t_numero(c, d):
+    if TEC and not c.vert:
+        return tec_numero(c, d)
     num = d.get("numero")
     if not num:
         raise ValueError("numero")
@@ -867,7 +899,7 @@ def t_numero(c, d):
     if CADERNO:
         ec = c.uid("ncirc")
         cy = H * 0.5 - 140 * u + fs * 0.5
-        rx = min(W * 0.46, len(txt) * fs * 0.34 + 90 * u)
+        rx = min(W * 0.4, len(txt) * fs * 0.34 + 90 * u)
         c.front.append(f'<svg style="position:absolute;left:0;top:0;width:{W}px;height:{H}px" viewBox="0 0 {W} {H}"><g id="{ec}" fill="none" stroke="{CORES["vinho"]}" stroke-width="{10 * u:.1f}" stroke-linecap="round">'
                        f'<path d="{rabisco_circulo(W / 2, cy - fs * 0.04, rx, fs * 0.6, _semente(ec), voltas=1.12, abre=0.06)}"/></g></svg>')
         c.desenhar(ec, max(t + 0.5, tr + rola - 0.4), 0.8)
@@ -941,6 +973,8 @@ def t_linha(c, d):
 
 
 def t_titulo(c, d):
+    if TEC and not c.vert:
+        return tec_titulo(c, d)
     ls = [x if isinstance(x, dict) else {"texto": x} for x in lst(d.get("linhas"), 2)]
     if not ls:
         raise ValueError("titulo")
@@ -1123,7 +1157,7 @@ def _bolha(c, e, x, y, r, cor_fundo, nome, rotulo, t, rot_fs=None, rot_dy=None):
         lbl = lbl.replace("<text ", f'<text id="{e}l" style="clip-path:inset(-20% 100% -20% 0%)" ', 1)
         g = (f'<g id="{e}"><path id="{e}s" d="{rabisco_circulo(x + 8 * u, y + 10 * u, r, r, sem)}" fill="{TINTA}" opacity="0"/>'
              f'<path id="{e}f" d="{dd}" fill="{cor_fundo}" fill-opacity="0" stroke="none"/>'
-             f'<g id="{e}d"><path d="{dd}" fill="none" stroke="{TINTA}" stroke-width="{sw:.1f}" stroke-linecap="round" stroke-linejoin="round"/>'
+             f'<g id="{e}d"><path d="{dd}" fill="none" stroke="{TRACO}" stroke-width="{sw:.1f}" stroke-linecap="round" stroke-linejoin="round"/>'
              f'{icone_svg(nome, x, y, r * 1.15, TINTA, 2.1)}</g>{lbl}</g>')
         c.desenhar(f"{e}d", t, 1.2)
         c.js.append(f'tl.fromTo("#{e}f", {{ fillOpacity: 0 }}, {{ fillOpacity: 1, duration: 0.35, ease: "power1.out", immediateRender: false }}, {t + 0.75:.2f});')
@@ -1149,6 +1183,8 @@ def _svg(c, e, corpo):
 
 def t_icones(c, d):
     """1 a 4 icones em sequencia (um processo, causa e efeito, ingredientes). Com setas entre eles se for processo."""
+    if TEC and not c.vert:
+        return tec_icones(c, d)
     its = [x if isinstance(x, dict) else {"icone": x} for x in lst(d.get("itens"), 4)]
     if not its:
         raise ValueError("icones")
@@ -1188,7 +1224,7 @@ def t_icones(c, d):
                     my = y - 40 * u
                     h = 26 * u
                     if CADERNO:
-                        partes.append(f'<g id="{ea}" fill="none" stroke="{TINTA}" stroke-width="{8 * u:.1f}" stroke-linecap="round" stroke-linejoin="round">'
+                        partes.append(f'<g id="{ea}" fill="none" stroke="{TRACO}" stroke-width="{8 * u:.1f}" stroke-linecap="round" stroke-linejoin="round">'
                                       f'<path d="M{x0:.1f} {y + 4 * u:.1f} Q{(x0 + x1) / 2:.1f} {my - 6 * u:.1f} {x1:.1f} {y:.1f}"/>'
                                       f'<path d="M{x1 - h:.1f} {y - h * 0.8:.1f} L{x1 + 4 * u:.1f} {y:.1f} L{x1 - h * 0.9:.1f} {y + h * 0.85:.1f}"/></g>')
                         c.desenhar(ea, max(0, t - 0.6), 0.6)
@@ -1264,6 +1300,8 @@ def t_grafico(c, d):
 
 def t_versus(c, d):
     """duas coisas lado a lado (o que muda de uma para a outra): icone, rotulo e valor de cada lado, VS no meio."""
+    if TEC and not c.vert:
+        return tec_versus(c, d)
     a, b = d.get("a"), d.get("b")
     if not (isinstance(a, dict) and isinstance(b, dict)):
         raise ValueError("versus")
@@ -1289,9 +1327,646 @@ def t_versus(c, d):
     c.legenda(d.get("legenda"), max(tb + 0.6, c.T(d.get("gatilho_legenda"), tb + 1.0)))
 
 
+
+# ---------- cenas do canal de tecnologia (tokens, fluxo, rede, morph) ----------
+_ROUGH = {}
+
+
+def rough(specs):
+    """caminhos 'feitos a mao' do Rough.js (gerados no build pelo node, semente fixa: sempre iguais)."""
+    import subprocess
+    chave = json.dumps(specs, sort_keys=True)
+    if chave not in _ROUGH:
+        r = subprocess.run(["node", f"{AQUI}/rough_paths.mjs"], input=chave, capture_output=True, text=True, check=True, cwd=AQUI)
+        _ROUGH[chave] = json.loads(r.stdout)
+    return _ROUGH[chave]
+
+
+def rough_svg(forma, args, semente, cor_, sw, rugosidade=1.2, fill="none"):
+    """um <g> com os tracos do Rough.js (cada passada da caneta e um path, o Vivus desenha em sequencia)."""
+    ps = rough([{"forma": forma, "args": args, "opts": {"seed": int(semente) % 2147483647 or 1, "roughness": rugosidade, "bowing": 1.2,
+                                                       "strokeWidth": sw, "disableMultiStroke": False}}])[0]
+    return "".join(f'<path d="{p["d"]}" fill="none" stroke="{cor_}" stroke-width="{sw:.1f}" stroke-linecap="round" stroke-linejoin="round"/>' for p in ps)
+
+
+PALETA_TEC = ["amarelo", "rosa", "roxo", "claro", "vinho"]
+
+
+def t_tokens(c, d):
+    """frase que se quebra em pedacos (tokens), cada um ganha cor e o numero que o modelo enxerga."""
+    frase = str(d.get("frase") or "").strip()
+    toks = [str(t) for t in (d.get("tokens") or []) if str(t)]
+    if not toks:
+        toks = re.findall(r"\s*\S+", frase)
+    if not toks:
+        raise ValueError("tokens")
+    u, W, H = c.u, c.W, c.H
+    n, nch = len(toks), sum(len(t) for t in toks)
+    gap_k = 0.75  # espaco entre tokens separados, em em
+    fs = min(118 * u, (W * 0.78) / (0.6 * nch + gap_k * (n - 1)))
+    cw, gap = 0.6 * fs, gap_k * fs
+    y = H * (0.40 if not c.vert else 0.50)
+    xj = (W - nch * cw) / 2
+    xs = (W - (nch * cw + (n - 1) * gap)) / 2
+    t0 = min(0.5, c.T(d.get("gatilho_frase"), 0.3))
+    ts = max(t0 + 1.3, c.T(d.get("gatilho"), min(c.d * 0.35, t0 + 2.4)))
+    e = c.uid("tk")
+    els, acc = [], 0
+    for i, tk in enumerate(toks):
+        lead = len(tk) - len(tk.lstrip(" "))
+        txt = tk.strip(" ")
+        cor_ = CORES[PALETA_TEC[i % len(PALETA_TEC)]]
+        tid = 100 + (_semente(tk) * 7919) % 49000
+        xa = xj + acc * cw
+        dx = (xs + acc * cw + i * gap) - xa
+        ei = f"{e}t{i}"
+        pad = 0.16 * fs
+        els.append(f'<div id="{ei}" style="position:absolute;left:{xa + lead * cw:.1f}px;top:{y:.0f}px;height:{fs * 1.2:.0f}px;font-family:\'{FL}\';font-weight:700;font-size:{fs:.1f}px;line-height:1.2;white-space:pre;color:{TEXTO}">'
+                   f'<div id="{ei}b" style="position:absolute;left:{-pad:.1f}px;top:{-pad * 0.6:.1f}px;width:{len(txt) * cw + 2 * pad:.1f}px;height:{fs * 1.2 + pad * 1.2:.1f}px;'
+                   f'border-radius:{0.22 * fs:.1f}px;background:{cor_};opacity:0;border:{3 * u:.1f}px solid {TRACO}"></div>'
+                   f'<span id="{ei}s" style="position:relative">{esc(txt)}</span>'
+                   f'<div id="{ei}n" style="position:absolute;left:0;top:{fs * 1.55:.1f}px;width:{len(txt) * cw:.1f}px;text-align:center;font-family:\'{FL}\';font-weight:700;'
+                   f'font-size:{max(26 * u, fs * 0.36):.1f}px;color:{cor_};opacity:0">{tid}</div></div>')
+        k = i * 0.07
+        c.js.append(f'tl.fromTo("#{ei}", {{ x: 0, y: 0 }}, {{ x: {dx:.1f}, y: {(-1) ** i * 6 * u:.1f}, duration: 0.6, ease: "back.out(1.5)" }}, {ts + k:.2f});')
+        c.js.append(f'tl.fromTo("#{ei}b", {{ opacity: 0, scale: 0.6 }}, {{ opacity: 1, scale: 1, duration: 0.35, ease: "back.out(2)", immediateRender: false }}, {ts + 0.25 + k:.2f});')
+        c.js.append(f'tl.fromTo("#{ei}s", {{ color: "{TEXTO}" }}, {{ color: "{TINTA}", duration: 0.2, immediateRender: false }}, {ts + 0.3 + k:.2f});')
+        c.js.append(f'tl.fromTo("#{ei}n", {{ opacity: 0, y: -16 }}, {{ opacity: 1, y: 0, duration: 0.35, ease: "power2.out", immediateRender: false }}, {ts + 0.85 + 0.09 * i:.2f});')
+        rep = max(1, int((c.d - ts - 1.6) / 1.4))
+        c.js.append(f'tl.to("#{ei}", {{ y: {(-1) ** (i + 1) * 8 * u:.1f}, duration: 0.7, yoyo: true, repeat: {rep}, ease: "sine.inOut" }}, {ts + 1.4 + 0.05 * i:.2f});')
+        acc += len(tk)
+    # a frase inteira aparece sendo digitada (um wrapper com clip-path) e depois os pedacos se separam
+    c.front.append(f'<div id="{e}w" style="position:absolute;left:0;top:0;width:{W}px;height:{H}px;clip-path:inset(0% 100% 0% 0%)">{"".join(els)}</div>')
+    dur = min(1.3, 0.25 + 0.045 * nch)
+    c.js.append(f'tl.fromTo("#{e}w", {{ clipPath: "inset(0% {100 - 100 * xj / W:.1f}% 0% 0%)" }}, {{ clipPath: "inset(0% 0% 0% 0%)", duration: {dur:.2f}, ease: "steps({max(4, nch)})", immediateRender: false }}, {t0:.2f});')
+    # cursor piscando enquanto digita
+    ec = c.uid("cur")
+    c.front.append(f'<div id="{ec}" style="position:absolute;left:{xj:.1f}px;top:{y:.0f}px;width:{0.1 * fs:.1f}px;height:{fs * 1.15:.1f}px;background:{CORES["amarelo"]};opacity:0"></div>')
+    c.js.append(f'tl.fromTo("#{ec}", {{ x: 0, opacity: 1 }}, {{ x: {nch * cw:.1f}, opacity: 1, duration: {dur:.2f}, ease: "steps({max(4, nch)})", immediateRender: false }}, {t0:.2f});')
+    c.js.append(f'tl.to("#{ec}", {{ opacity: 0, duration: 0.01 }}, {ts:.2f});')
+    cont = d.get("contagem", f"{n} tokens")
+    if cont:
+        et = c.uid("tkc")
+        c.front.append(f'<div id="{et}" style="position:absolute;left:0;top:{y + fs * 2.6:.0f}px;width:{W}px;text-align:center;font-family:\'{FL}\';font-weight:800;'
+                       f'font-size:{48 * u:.0f}px;letter-spacing:0.12em;color:{CORES["rosa"]}"><span id="{et}s" style="display:inline-block;clip-path:inset(-20% 100% -20% 0%)">{esc(cont, True)}</span></div>')
+        c.escrever(f"{et}s", ts + 1.2 + 0.09 * n, 0.6)
+    c.legenda(d.get("legenda"), max(ts + 1.5, c.T(d.get("gatilho_legenda"), ts + 2.0)))
+
+
+def t_fluxo(c, d):
+    """caixas desenhadas a mao ligadas por setas; um pacote viaja de uma a outra acompanhando a fala."""
+    nos = [x if isinstance(x, dict) else {"rotulo": x} for x in lst(d.get("nos") or d.get("itens"), 5)]
+    if len(nos) < 2:
+        raise ValueError("fluxo")
+    u, W, H = c.u, c.W, c.H
+    n = len(nos)
+    e = c.uid("fx")
+    ts = c.seq(n, ini=0.3, fim=max(1.0, c.d - 3.2))
+    tempos = [max(0.2, c.T(x.get("gatilho"), tt)) for x, tt in zip(nos, ts)]
+    tempos[0] = min(tempos[0], 0.5)
+    for i in range(1, n):
+        tempos[i] = max(tempos[i], tempos[i - 1] + 0.9)
+    partes, centros = [], []
+    if not c.vert:
+        passo = W * 0.86 / n
+        bw, bh = min(300 * u, passo * 0.66), min(230 * u, passo * 0.5)
+        for i in range(n):
+            centros.append((W * 0.07 + passo * (i + 0.5), H * 0.44))
+    else:
+        bw, bh = W * 0.6, min(150 * u, H * 0.5 / n * 0.62)
+        y0, y1 = H * 0.36, H * 0.86
+        for i in range(n):
+            centros.append((W * 0.44, y0 + (y1 - y0) * (i + 0.5) / n))
+    for i, (no, (x, y), t) in enumerate(zip(nos, centros, tempos)):
+        en = f"{e}n{i}"
+        cor_ = CORES[PALETA_TEC[i % len(PALETA_TEC)]]
+        caixa = (f'<rect x="{x - bw / 2:.1f}" y="{y - bh / 2:.1f}" width="{bw:.1f}" height="{bh:.1f}" rx="{16 * u:.1f}" fill="none" stroke="{TRACO}" stroke-width="{3.5 * u:.1f}"/>'
+                 if TEC else rough_svg("rectangle", [x - bw / 2, y - bh / 2, bw, bh], _semente(en), TRACO, 4 * u))
+        if not c.vert:
+            ic = icone_svg(no.get("icone") or "pergunta", x, y - bh * 0.08, bh * 0.52, cor_, 2.0)
+            lbl = (f'<text id="{en}l" x="{x:.1f}" y="{y + bh / 2 + 62 * u:.1f}" text-anchor="middle" font-family="{FL}" font-weight="800" '
+                   f'font-size="{fit(no.get("rotulo") or "", bw * 1.25, 40 * u, k=0.62):.1f}" fill="{TEXTO}" style="clip-path:inset(-20% 100% -20% 0%)">{esc(no.get("rotulo"), True)}</text>')
+        else:
+            ic = icone_svg(no.get("icone") or "pergunta", x - bw / 2 + bh * 0.55, y, bh * 0.6, cor_, 2.0)
+            lbl = (f'<text id="{en}l" x="{x - bw / 2 + bh * 1.05:.1f}" y="{y + 16 * u:.1f}" text-anchor="start" font-family="{FL}" font-weight="800" '
+                   f'font-size="{fit(no.get("rotulo") or "", bw - bh * 1.2, 46 * u, k=0.62):.1f}" fill="{TEXTO}" style="clip-path:inset(-20% 100% -20% 0%)">{esc(no.get("rotulo"), True)}</text>')
+        partes.append(f'<g id="{en}"><g id="{en}d">{caixa}{ic}</g>{lbl}</g>')
+        c.desenhar(f"{en}d", t, 0.9)
+        c.escrever(f"{en}l", t + 0.45, 0.5)
+        if i > 0:
+            (xa, ya) = centros[i - 1]
+            ea = f"{e}a{i}"
+            if not c.vert:
+                x0, x1, yy = xa + bw / 2 + 14 * u, x - bw / 2 - 18 * u, y
+                if x1 - x0 > 30 * u:
+                    corpo = rough_svg("line", [x0, yy, x1, yy], _semente(ea), TRACO, 4 * u, 1.0)
+                    cab = rough_svg("linearPath", [[[x1 - 22 * u, yy - 16 * u], [x1, yy], [x1 - 22 * u, yy + 16 * u]]], _semente(ea) + 1, TRACO, 4 * u, 0.8)
+                    partes.append(f'<g id="{ea}">{corpo}{cab}</g>')
+                    c.desenhar(ea, max(0, t - 0.5), 0.45)
+            else:
+                y0a, y1a, xx = ya + bh / 2 + 10 * u, y - bh / 2 - 12 * u, x
+                if y1a - y0a > 20 * u:
+                    corpo = rough_svg("line", [xx, y0a, xx, y1a], _semente(ea), TRACO, 4 * u, 1.0)
+                    cab = rough_svg("linearPath", [[[xx - 16 * u, y1a - 20 * u], [xx, y1a], [xx + 16 * u, y1a - 20 * u]]], _semente(ea) + 1, TRACO, 4 * u, 0.8)
+                    partes.append(f'<g id="{ea}">{corpo}{cab}</g>')
+                    c.desenhar(ea, max(0, t - 0.5), 0.45)
+    _svg(c, e, "".join(partes))
+    pac = d.get("pacote")
+    if pac:
+        ep = c.uid("pac")
+        fsp = 38 * u
+        wp = len(str(pac)) * fsp * 0.62 + 44 * u
+        if not c.vert:
+            pos = [(x - wp / 2, y - bh / 2 - 86 * u) for x, y in centros]
+        else:
+            pos = [(x + bw / 2 + 26 * u, y - 30 * u) for x, y in centros]
+        x0p, y0p = pos[0]
+        c.front.append(f'<div id="{ep}" style="position:absolute;left:{x0p:.0f}px;top:{y0p:.0f}px;padding:{8 * u:.0f}px {22 * u:.0f}px;border-radius:{40 * u:.0f}px;background:{CORES["amarelo"]};'
+                       f'color:{TINTA};font-family:\'{FL}\';font-weight:800;font-size:{fsp:.0f}px;white-space:nowrap;box-shadow:0 0 {36 * u:.0f}px {CORES["amarelo"]};opacity:0">{esc(pac)}</div>')
+        c.js.append(f'tl.fromTo("#{ep}", {{ opacity: 0, scale: 0.4 }}, {{ opacity: 1, scale: 1, duration: 0.4, ease: "back.out(2)", immediateRender: false }}, {tempos[0] + 0.7:.2f});')
+        for i in range(1, n):
+            xp, yp = pos[i]
+            chega = tempos[i] + 0.65
+            c.js.append(f'tl.to("#{ep}", {{ x: {xp - x0p:.0f}, y: {yp - y0p:.0f}, duration: 0.55, ease: "power2.inOut" }}, {chega - 0.55:.2f});')
+            c.js.append(f'tl.fromTo("#{e}n{i}", {{ scale: 1 }}, {{ scale: 1.07, duration: 0.18, yoyo: true, repeat: 1, ease: "power1.inOut", svgOrigin: "{centros[i][0]:.0f} {centros[i][1]:.0f}", immediateRender: false }}, {chega:.2f});')
+        c.js.append(f'tl.to("#{ep}", {{ scale: 1.12, duration: 0.5, yoyo: true, repeat: {max(1, int((c.d - tempos[-1] - 1.2) / 1.0))}, ease: "sine.inOut" }}, {tempos[-1] + 0.9:.2f});')
+    c.legenda(d.get("legenda"), max(tempos[-1] + 0.8, c.T(d.get("gatilho_legenda"), tempos[-1] + 1.0)))
+
+
+def t_rede(c, d):
+    """rede neural desenhada: sinais atravessam as camadas e saem as palavras mais provaveis com a chance de cada uma."""
+    u, W, H = c.u, c.W, c.H
+    camadas = [3, 5, 5, 3]
+    e = c.uid("rd")
+    vert = c.vert
+    xa_, xb_ = (W * 0.2, W * 0.54) if not vert else (W * 0.14, W * 0.86)
+    ya_, yb_ = (H * 0.18, H * 0.80) if not vert else (H * 0.33, H * 0.62)
+    pos = []
+    for li, nl in enumerate(camadas):
+        x = xa_ + (xb_ - xa_) * li / (len(camadas) - 1)
+        pos.append([(x, ya_ + (yb_ - ya_) * (k + 0.5) / nl) for k in range(nl)])
+    r = 26 * u
+    lig = []
+    for li in range(len(camadas) - 1):
+        for a in pos[li]:
+            for b in pos[li + 1]:
+                lig.append(f'<path d="M{a[0] + r:.1f} {a[1]:.1f} L{b[0] - r:.1f} {b[1]:.1f}" fill="none" stroke="#6f86b8" stroke-width="{2.2 * u:.1f}" opacity="0.7"/>')
+    nos = "".join(rough_svg("circle", [x, y, 2 * r], _semente(f"{e}{x:.0f}{y:.0f}"), TRACO, 3.5 * u, 0.9) for cam in pos for x, y in cam)
+    t0 = 0.2
+    partes = [f'<g id="{e}l">{"".join(lig)}</g>', f'<g id="{e}n">{nos}</g>']
+    c.desenhar(f"{e}n", t0, 0.9, "sync")
+    c.desenhar(f"{e}l", t0 + 0.5, 0.9, "sync")
+    # entrada
+    ent = str(d.get("entrada") or "")
+    te = max(0.8, min(c.T(d.get("gatilho"), 1.0), c.d * 0.3))
+    if ent:
+        ee_ = c.uid("ent")
+        fs = 54 * u
+        x0 = (pos[0][1][0] - r - 40 * u - len(ent) * fs * 0.6 - 30 * u) if not vert else (W / 2 - len(ent) * fs * 0.3 - 22 * u)
+        y0 = (pos[0][1][1] - fs * 0.75) if not vert else (ya_ - 150 * u)
+        c.front.append(f'<div id="{ee_}" style="position:absolute;left:{x0:.0f}px;top:{y0:.0f}px;padding:{6 * u:.0f}px {18 * u:.0f}px;border-radius:{14 * u:.0f}px;background:{CORES["amarelo"]};color:{TINTA};'
+                       f'font-family:\'{FL}\';font-weight:800;font-size:{fs:.0f}px;opacity:0">{esc(ent)}</div>')
+        c.js.append(f'tl.fromTo("#{ee_}", {{ opacity: 0, x: -40 }}, {{ opacity: 1, x: 0, duration: 0.4, ease: "back.out(2)", immediateRender: false }}, {te:.2f});')
+    # sinais: pontos que correm pelas ligacoes, camada por camada, em ondas ate o fim da cena
+    rnd = random.Random(_semente(e))
+    onda, k = te + 0.4, 0
+    while onda < c.d - 0.8 and k < 8:
+        for li in range(len(camadas) - 1):
+            for _ in range(3):
+                a, b = rnd.choice(pos[li]), rnd.choice(pos[li + 1])
+                ep = f"{e}p{k}_{li}_{_}"
+                partes.append(f'<circle id="{ep}" cx="{a[0]:.1f}" cy="{a[1]:.1f}" r="{9 * u:.1f}" fill="{CORES["amarelo"]}" opacity="0"/>')
+                ti = onda + li * 0.32 + rnd.uniform(0, 0.12)
+                c.js.append(f'tl.fromTo("#{ep}", {{ x: 0, y: 0, opacity: 1 }}, {{ x: {b[0] - a[0]:.1f}, y: {b[1] - a[1]:.1f}, opacity: 1, duration: 0.32, ease: "none", immediateRender: false }}, {ti:.2f});')
+                c.js.append(f'tl.set("#{ep}", {{ opacity: 0 }}, {ti + 0.33:.2f});')
+        onda += 1.6
+        k += 1
+    _svg(c, e, "".join(partes))
+    # saidas com barras de probabilidade
+    sai = [x for x in lst(d.get("saidas"), 4) if isinstance(x, dict)]
+    if sai:
+        tsai = max(te + 1.6, c.T(d.get("gatilho_saida"), te + 2.2))
+        fs = 46 * u
+        nlet = max(len(str(x.get("palavra") or "")) for x in sai) + 1
+        xs0 = (pos[-1][0][0] + r + 70 * u) if not vert else W * 0.14
+        ys0 = (H * 0.5 - len(sai) * 90 * u / 2) if not vert else yb_ + 90 * u
+        barw = max(300 * u, W * 0.95 - xs0 - nlet * fs * 0.6 - 150 * u) if not vert else W * 0.42
+        for i, s_ in enumerate(sai):
+            es = c.uid("sai")
+            p = float(s_.get("p") or 0)
+            y = ys0 + i * 90 * u
+            cor_ = CORES["rosa"] if i == 0 else "#6f86b8"
+            c.front.append(f'<div id="{es}" style="position:absolute;left:{xs0:.0f}px;top:{y:.0f}px;display:flex;align-items:center;gap:{18 * u:.0f}px;opacity:0;font-family:\'{FL}\';font-weight:800;font-size:{fs:.0f}px;color:{TEXTO}">'
+                           f'<span style="display:inline-block;width:{nlet * fs * 0.6:.0f}px">{esc(s_.get("palavra"))}</span>'
+                           f'<span id="{es}b" style="display:inline-block;height:{fs * 0.62:.0f}px;width:{barw * p / 100:.0f}px;background:{cor_};border-radius:{8 * u:.0f}px;transform-origin:left center"></span>'
+                           f'<span style="color:{cor_}">{p:.0f}%</span></div>')
+            c.js.append(f'tl.fromTo("#{es}", {{ opacity: 0, x: 30 }}, {{ opacity: 1, x: 0, duration: 0.35, ease: "power2.out", immediateRender: false }}, {tsai + 0.15 * i:.2f});')
+            c.js.append(f'tl.fromTo("#{es}b", {{ scaleX: 0 }}, {{ scaleX: 1, duration: 0.8, ease: "power2.out", immediateRender: false }}, {tsai + 0.15 * i + 0.1:.2f});')
+        # contorno a mao na mais provavel
+        eh = c.uid("esc")
+        hw = nlet * fs * 0.6 + 30 * u
+        c.front.append(f'<svg style="position:absolute;left:0;top:0;width:{W}px;height:{H}px" viewBox="0 0 {W} {H}"><g id="{eh}">'
+                       f'{rough_svg("rectangle", [xs0 - 24 * u, ys0 - 14 * u, hw, fs * 1.2 + 28 * u], _semente(eh), CORES["rosa"], 5 * u, 1.4)}</g></svg>')
+        c.desenhar(eh, tsai + 1.0, 0.6)
+    c.legenda(d.get("legenda"), max(te + 1.0, c.T(d.get("gatilho_legenda"), c.d - 2.5)))
+
+
+FORMAS = {  # caixa 0-100, uma forma fechada cada (o Flubber transforma uma na outra)
+    "nota": "M8 24 H92 C96 24 98 26 98 30 V70 C98 74 96 76 92 76 H8 C4 76 2 74 2 70 V30 C2 26 4 24 8 24 Z",
+    "raio": "M60 2 L18 56 H46 L36 98 L84 40 H55 L68 2 Z",
+    "certo": "M6 52 L22 37 L40 55 L80 14 L95 29 L40 85 Z",
+    "moeda": "M50 4 C75 4 96 25 96 50 C96 75 75 96 50 96 C25 96 4 75 4 50 C4 25 25 4 50 4 Z",
+    "balao": "M12 10 H88 C93 10 96 13 96 18 V60 C96 65 93 68 88 68 H46 L26 90 L30 68 H12 C7 68 4 65 4 60 V18 C4 13 7 10 12 10 Z",
+    "chip": "M24 16 H76 C81 16 84 19 84 24 V76 C84 81 81 84 76 84 H24 C19 84 16 81 16 76 V24 C16 19 19 16 24 16 Z",
+    "cadeado": "M22 44 H78 C81 44 84 47 84 50 V90 C84 93 81 96 78 96 H22 C19 96 16 93 16 90 V50 C16 47 19 44 22 44 Z",
+    "escudo": "M50 4 L90 18 V48 C90 72 72 88 50 96 C28 88 10 72 10 48 V18 Z",
+    "globo": "M50 4 C75 4 96 25 96 50 C96 75 75 96 50 96 C25 96 4 75 4 50 C4 25 25 4 50 4 Z",
+}
+
+
+def t_morph(c, d):
+    """uma forma vira outra (Flubber): nota -> raio -> certo. Cada etapa tem um texto no meio e um rotulo embaixo."""
+    ets = [x if isinstance(x, dict) else {"forma": x} for x in lst(d.get("etapas"), 4)]
+    ets = [x for x in ets if x.get("forma") in FORMAS]
+    if len(ets) < 2:
+        raise ValueError("morph")
+    u, W, H = c.u, c.W, c.H
+    e = c.uid("mf")
+    lado = min(W, H) * (0.46 if not c.vert else 0.62)
+    cx, cy = W / 2, H * (0.44 if not c.vert else 0.55)
+    k = lado / 100
+    tf = f"translate({cx - lado / 2:.1f} {cy - lado / 2:.1f}) scale({k:.4f})"
+    tempos = [min(0.5, c.T(ets[0].get("gatilho"), 0.3))]
+    ts = c.seq(len(ets), ini=0.3, fim=max(1.5, c.d - 2.0))
+    for i in range(1, len(ets)):
+        tempos.append(max(tempos[-1] + 1.4, c.T(ets[i].get("gatilho"), ts[i])))
+    cores = [CORES[PALETA_TEC[(i + 1) % len(PALETA_TEC)]] for i in range(len(ets))]
+    for i, x in enumerate(ets):
+        if x.get("cor"):
+            cores[i] = cor(x["cor"], i)
+    sw = 7 * u / k
+    d0 = FORMAS[ets[0]["forma"]]
+    corpo = (f'<g transform="{tf}"><g id="{e}d"><path d="{d0}" fill="none" stroke="{TRACO}" stroke-width="{sw:.2f}" stroke-linejoin="round"/></g>'
+             f'<path id="{e}m" d="{d0}" fill="{cores[0]}" stroke="{TRACO}" stroke-width="{sw:.2f}" stroke-linejoin="round" opacity="0"/></g>')
+    _svg(c, e, corpo)
+    c.desenhar(f"{e}d", tempos[0], 0.8)
+    c.js.append(f'tl.fromTo("#{e}m", {{ opacity: 0 }}, {{ opacity: 1, duration: 0.35, immediateRender: false }}, {tempos[0] + 0.7:.2f});')
+    c.js.append(f'tl.to("#{e}d", {{ opacity: 0, duration: 0.2 }}, {tempos[0] + 1.05:.2f});')
+    for i in range(1, len(ets)):
+        a, b = FORMAS[ets[i - 1]["forma"]], FORMAS[ets[i]["forma"]]
+        c.js.append(f'(() => {{ const f = flubber.interpolate("{a}", "{b}", {{ maxSegmentLength: 2 }}); const el = document.getElementById("{e}m"); const o = {{ p: 0 }}; '
+                    f'tl.fromTo(o, {{ p: 0 }}, {{ p: 1, duration: 0.7, ease: "power2.inOut", immediateRender: false, onUpdate: () => el.setAttribute("d", f(o.p)) }}, {tempos[i]:.2f}); }})();')
+        c.js.append(f'tl.to("#{e}m", {{ attr: {{ fill: "{cores[i]}" }}, duration: 0.7, ease: "power2.inOut" }}, {tempos[i]:.2f});')
+    # texto no meio e rotulo embaixo de cada etapa
+    for i, x in enumerate(ets):
+        t_in = tempos[i] + (0.9 if i == 0 else 0.55)
+        t_out = tempos[i + 1] - 0.05 if i + 1 < len(ets) else None
+        if x.get("texto"):
+            em = c.uid("mft")
+            fs = fit(x["texto"], lado * 0.62, lado * 0.2, k=0.62)
+            c.front.append(f'<div id="{em}" style="position:absolute;left:0;top:{cy - fs * 0.6:.0f}px;width:{W}px;text-align:center;font-family:\'{FL}\';font-weight:800;font-size:{fs:.0f}px;color:{TINTA};opacity:0">{esc(x["texto"])}</div>')
+            c.js.append(f'tl.fromTo("#{em}", {{ opacity: 0, scale: 0.6 }}, {{ opacity: 1, scale: 1, duration: 0.3, ease: "back.out(2)", immediateRender: false }}, {t_in:.2f});')
+            if t_out:
+                c.js.append(f'tl.to("#{em}", {{ opacity: 0, scale: 0.6, duration: 0.2 }}, {t_out - 0.2:.2f});')
+        if x.get("rotulo"):
+            el_ = c.uid("mfr")
+            c.front.append(f'<div id="{el_}" style="position:absolute;left:0;top:{cy + lado / 2 + 40 * u:.0f}px;width:{W}px;text-align:center;font-family:\'{FL}\';font-weight:800;'
+                           f'font-size:{fit(x["rotulo"], W - 200 * u, 56 * u, k=0.62):.0f}px;letter-spacing:0.08em;color:{TEXTO}"><span id="{el_}s" style="display:inline-block;clip-path:inset(-20% 100% -20% 0%)">{esc(x["rotulo"], True)}</span></div>')
+            c.escrever(f"{el_}s", t_in, 0.5)
+            if t_out:
+                c.js.append(f'tl.to("#{el_}", {{ opacity: 0, duration: 0.2 }}, {t_out - 0.2:.2f});')
+    c.js.append(f'tl.to("#{e}", {{ rotation: 2, duration: 0.9, yoyo: true, repeat: {max(1, int((c.d - tempos[0] - 1.2) / 1.8))}, ease: "sine.inOut", transformOrigin: "50% 50%" }}, {tempos[0] + 1.2:.2f});')
+
+
+
+# ---------- Dux Tech: painel tecnico ----------
+DECO_JS = ('const __G = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&*<>/+=";'
+           'function __h(a, b, c) { let x = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x632be5ab, 0xc2b2ae35) ^ Math.imul(c + 1, 0x27d4eb2f); x ^= x >>> 15; return x >>> 0; }'
+           'function __deco(id, txt, seed, t0, dur) { const el = document.getElementById(id); const ch = Array.from(txt); const o = { p: 0 };'
+           ' const draw = () => { const p = o.p, n = ch.length, k = Math.floor(p * 40); let out = "";'
+           ' for (let i = 0; i < n; i++) { const c = ch[i]; const show = i / n * 0.45; const lock = 0.35 + 0.65 * i / Math.max(1, n - 1);'
+           ' if (p <= show) out += "\\u00a0"; else if (c === " ") out += " "; else if (p >= lock) out += c; else out += __G[__h(seed, i, k) % __G.length]; }'
+           ' el.textContent = out; };'
+           ' draw(); tl.fromTo(o, { p: 0 }, { p: 1, duration: dur, ease: "none", immediateRender: false, onUpdate: draw }, t0); }')
+
+
+def _deco(c, el, txt, t0, dur):
+    """texto que 'decodifica': caracteres aleatorios (deterministicos) travando da esquerda para a direita."""
+    if not getattr(c, "_deco", False):
+        c.js.insert(0, DECO_JS)
+        c._deco = True
+    c.js.append(f'__deco("{el}", {json.dumps(str(txt), ensure_ascii=False)}, {_semente(el) % 100000}, {t0:.2f}, {dur:.2f});')
+
+
+def _mix(hx, k):
+    """clareia (k>0) ou escurece (k<0) uma cor hex."""
+    hx = hx.lstrip("#")
+    r, g, b = (int(hx[i:i + 2], 16) for i in (0, 2, 4))
+    f = (lambda v: v + (255 - v) * k) if k > 0 else (lambda v: v * (1 + k))
+    return "#" + "".join(f"{max(0, min(255, int(f(v)))):02x}" for v in (r, g, b))
+
+
+def _cantos(c, x0, y0, x1, y1, t, cor_=None, L=None):
+    """cantoneiras de mira (HUD) que se fecham em volta de um bloco."""
+    u = c.u
+    L = L or 46 * u
+    cor_ = cor_ or CORES["amarelo"]
+    e = c.uid("hud")
+    sw = 5 * u
+    cs = [(x0, y0, f"M{x0:.1f} {y0 + L:.1f} V{y0:.1f} H{x0 + L:.1f}", -1, -1), (x1, y0, f"M{x1 - L:.1f} {y0:.1f} H{x1:.1f} V{y0 + L:.1f}", 1, -1),
+          (x0, y1, f"M{x0:.1f} {y1 - L:.1f} V{y1:.1f} H{x0 + L:.1f}", -1, 1), (x1, y1, f"M{x1 - L:.1f} {y1:.1f} H{x1:.1f} V{y1 - L:.1f}", 1, 1)]
+    ps = "".join(f'<path id="{e}{k}" d="{dd}" fill="none" stroke="{cor_}" stroke-width="{sw:.1f}" stroke-linecap="square" opacity="0"/>' for k, (_, _, dd, _, _) in enumerate(cs))
+    c.front.append(f'<svg style="position:absolute;left:0;top:0;width:{c.W}px;height:{c.H}px" viewBox="0 0 {c.W} {c.H}">{ps}</svg>')
+    for k, (_, _, _, sx, sy) in enumerate(cs):
+        c.js.append(f'tl.fromTo("#{e}{k}", {{ x: {-sx * 60 * u:.0f}, y: {-sy * 60 * u:.0f}, opacity: 0 }}, {{ x: 0, y: 0, opacity: 1, duration: 0.45, ease: "power3.out", immediateRender: false }}, {t:.2f});')
+
+
+def tec_titulo(c, d):
+    ls = [x if isinstance(x, dict) else {"texto": x} for x in lst(d.get("linhas"), 2)]
+    if not ls:
+        raise ValueError("titulo")
+    u, W, H = c.u, c.W, c.H
+    n = len(ls)
+    larg = 0
+    ys = []
+    for i, l in enumerate(ls):
+        txt = str(l.get("texto") or "")
+        fs = fit(txt, W - 360 * u, (128 if i == 0 else 88) * u, k=0.58)
+        y = H / 2 - (n * 150 * u) / 2 + i * 165 * u
+        ys.append((y, fs))
+        larg = max(larg, len(txt) * fs * 0.56)
+        e = c.uid("tt")
+        col = TEXTO if i == 0 else CORES["amarelo"]
+        fam = FT if i == 0 else FL
+        c.front.append(f'<div id="{e}" style="position:absolute;left:{120*u:.0f}px;top:{y:.0f}px;width:{W - 240*u:.0f}px;text-align:center;font-family:\'{fam}\';font-weight:800;'
+                       f'font-size:{fs:.0f}px;line-height:1.1;color:{col};white-space:pre"></div>')
+        ti = 0.3 if i == 0 else c.T(l.get("gatilho"), 1.0)
+        _deco(c, e, txt, ti, min(1.5, 0.5 + 0.035 * len(txt)))
+    x0 = max(60 * u, W / 2 - larg / 2 - 70 * u)
+    y0 = ys[0][0] - 50 * u
+    y1 = ys[-1][0] + ys[-1][1] * 1.1 + 50 * u
+    _cantos(c, x0, y0, W - x0, y1, 0.1)
+    ek = c.uid("kick")
+    c.front.append(f'<div id="{ek}" style="position:absolute;left:{x0:.0f}px;top:{y0 - 56 * u:.0f}px;font-family:\'{FL}\';font-weight:700;font-size:{26 * u:.0f}px;letter-spacing:0.2em;color:{FRACO}"></div>')
+    _deco(c, ek, d.get("kicker") or "// DUX TECH", 0.2, 0.6)
+
+
+def tec_legenda(c, txt, t):
+    u = c.u
+    e = c.uid("leg")
+    fs = fit(txt, c.W - 260 * u, 40 * u, k=0.62, minimo=24 * u)
+    top = c.H - (300 if c.vert else 150) * u
+    c.front.append(f'<div id="{e}w" style="position:absolute;left:0;top:{top:.0f}px;width:{c.W}px;text-align:center;opacity:0" data-layout-allow-overlap>'
+                   f'<span style="display:inline-block;padding:{10*u:.0f}px {26*u:.0f}px;background:{OC2};border-left:{8*u:.0f}px solid {CORES["amarelo"]};'
+                   f'font-family:\'{FL}\';font-weight:800;font-size:{fs:.0f}px;letter-spacing:0.06em;color:{TEXTO}"><span id="{e}" style="white-space:pre"></span></span></div>')
+    c.js.append(f'tl.fromTo("#{e}w", {{ opacity: 0, x: -30 }}, {{ opacity: 1, x: 0, duration: 0.3, ease: "power2.out", immediateRender: false }}, {t:.2f});')
+    _deco(c, e, str(txt).upper(), t, min(1.1, 0.4 + 0.025 * len(str(txt))))
+
+
+def tec_numero(c, d):
+    """placar de aeroporto: cada digito numa placa que vira ate o valor; termina quando a fala chega no numero."""
+    num = d.get("numero")
+    if not num:
+        raise ValueError("numero")
+    u, W, H = c.u, c.W, c.H
+    tg = c.T(d.get("gatilho"), 0.4)
+    t = min(tg, 0.6)
+    tr = max(t + 0.3, tg - 6.0)
+    rola = max(1.2, min(6.0, tg - tr))
+    txt = str(num).strip().upper()
+    ano = re.fullmatch(r"(1[0-9]|20)\d\d", txt) is not None
+    digitos = [i for i, ch in enumerate(txt) if ch.isdigit()]
+    fs = min(190 * u, (W - 260 * u) / max(1, sum(0.78 if ch.isalnum() or ch == "%" else 0.4 for ch in txt)) / 1.05)
+    tw, th, gap = fs * 0.74, fs * 1.28, 12 * u
+    larg = sum((tw if (ch.isalnum() or ch == "%") else fs * 0.36) + gap for ch in txt) - gap
+    x = W / 2 - larg / 2
+    y = H * (0.36 if not c.vert else 0.42)
+    e = c.uid("flap")
+    els = []
+    for i, ch in enumerate(txt):
+        ei = f"{e}{i}"
+        if ch.isalnum() or ch == "%":
+            els.append(f'<div id="{ei}" style="position:absolute;left:{x:.1f}px;top:{y:.0f}px;width:{tw:.1f}px;height:{th:.1f}px;background:{OC2};border:{3*u:.1f}px solid #2c4478;border-radius:{12*u:.0f}px;overflow:hidden;opacity:0">'
+                       f'<div id="{ei}t" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:\'{FL}\';font-weight:800;font-size:{fs:.0f}px;color:{CORES["amarelo"]}">'
+                       f'{"0" if ch.isdigit() and not (ano and i < 2) else esc(ch)}</div>'
+                       f'<div style="position:absolute;left:0;top:{th / 2 - 2 * u:.1f}px;width:100%;height:{4*u:.1f}px;background:{OC}"></div></div>')
+            c.js.append(f'tl.fromTo("#{ei}", {{ opacity: 0, y: 40 }}, {{ opacity: 1, y: 0, duration: 0.35, ease: "back.out(1.8)", immediateRender: false }}, {t + 0.05 * i:.2f});')
+            if ch.isdigit() and not (ano and i < 2):
+                v = int(ch)
+                pos = len(digitos) - 1 - digitos.index(i)
+                passos = (1 + min(pos, 3)) * 10 + v
+                dur = rola + 0.15 * min(pos, 3)
+                c.js.append(f'(() => {{ const el = document.getElementById("{ei}t"); const o = {{ p: 0 }}; tl.fromTo(o, {{ p: 0 }}, {{ p: 1, duration: {dur:.2f}, ease: "{"power3.out" if rola < 2 else "power2.inOut"}", immediateRender: false, '
+                            f'onUpdate: () => {{ const x = o.p * {passos}; const k = Math.floor(x + 1e-6); el.textContent = String(k % 10); el.style.transform = "scaleY(" + (0.15 + 0.85 * Math.abs(Math.cos(Math.PI * (x - k)))).toFixed(3) + ")"; }} }}, {tr:.2f}); }})();')
+            x += tw + gap
+        else:
+            els.append(f'<div id="{ei}" style="position:absolute;left:{x:.1f}px;top:{y + th * 0.1:.0f}px;width:{fs * 0.36:.1f}px;text-align:center;font-family:\'{FL}\';font-weight:800;font-size:{fs:.0f}px;color:{CORES["amarelo"]};opacity:0">{esc(ch)}</div>')
+            c.js.append(f'tl.fromTo("#{ei}", {{ opacity: 0 }}, {{ opacity: 1, duration: 0.3, immediateRender: false }}, {t + 0.05 * i:.2f});')
+            x += fs * 0.36 + gap
+    c.front.append(f'<div id="{e}w" style="position:absolute;left:0;top:0;width:{W}px;height:{H}px">{"".join(els)}</div>')
+    # barra de progresso embaixo das placas, enchendo enquanto rola
+    eb = c.uid("fbar")
+    bx = W / 2 - larg / 2
+    c.front.append(f'<div style="position:absolute;left:{bx:.0f}px;top:{y + th + 26 * u:.0f}px;width:{larg:.0f}px;height:{6*u:.0f}px;background:#2c4478"></div>'
+                   f'<div id="{eb}" style="position:absolute;left:{bx:.0f}px;top:{y + th + 26 * u:.0f}px;width:{larg:.0f}px;height:{6*u:.0f}px;background:{CORES["amarelo"]};box-shadow:0 0 {18*u:.0f}px {CORES["amarelo"]};transform-origin:left center;transform:scaleX(0)"></div>')
+    c.js.append(f'tl.fromTo("#{eb}", {{ scaleX: 0 }}, {{ scaleX: 1, duration: {rola:.2f}, ease: "none", immediateRender: false }}, {tr:.2f});')
+    _cantos(c, bx - 50 * u, y - 46 * u, bx + larg + 50 * u, y + th + 60 * u, t + 0.1)
+    if c.d > t + 1.8:
+        c.js.append(f'tl.to("#{e}w", {{ scale: 1.04, duration: {c.d - t - 0.6:.2f}, ease: "none", transformOrigin: "50% 45%" }}, {t + 0.6:.2f});')
+    leg = d.get("legenda")
+    if leg:
+        el_ = c.uid("nl")
+        c.front.append(f'<div style="position:absolute;left:{100*u:.0f}px;top:{y + th + 90 * u:.0f}px;width:{W - 200*u:.0f}px;text-align:center;font-family:\'{FL}\';font-weight:800;'
+                       f'font-size:{fit(leg, W - 200*u, 46*u, k=0.62):.0f}px;letter-spacing:0.1em;color:{TEXTO}"><span id="{el_}" style="white-space:pre"></span></div>')
+        _deco(c, el_, str(leg).upper(), t + 0.6, min(1.2, 0.4 + 0.025 * len(str(leg))))
+
+
+def iso_cubo(cx, by, s, h, cor_, sw):
+    """cubo isometrico com o vertice de baixo da frente em (cx, by); s = meia largura, h = altura."""
+    dx, dy = s, s * 0.5774 * 0.866 * 1.155 / 1.0 * 0.5  # 30 graus
+    dy = s * math.tan(math.radians(30))
+    fb, rb, lb = (cx, by), (cx + dx, by - dy), (cx - dx, by - dy)
+    ft, rt, lt, bt = (cx, by - h), (cx + dx, by - dy - h), (cx - dx, by - dy - h), (cx, by - 2 * dy - h)
+    P = lambda *ps: " ".join(f"{x:.1f},{y:.1f}" for x, y in ps)
+    st = f'stroke="{TRACO}" stroke-width="{sw:.1f}" stroke-linejoin="round"'
+    return (f'<polygon points="{P(lb, fb, ft, lt)}" fill="{cor_}" {st}/>'
+            f'<polygon points="{P(fb, rb, rt, ft)}" fill="{_mix(cor_, -0.35)}" {st}/>'
+            f'<polygon points="{P(ft, rt, bt, lt)}" fill="{_mix(cor_, 0.35)}" {st}/>')
+
+
+def _blocos(c, its, xs, by, s, tempos, alturas=None, valores=None):
+    """blocos isometricos que sobem do chao, com icone flutuando em cima e rotulo decodificando embaixo."""
+    u, W, H = c.u, c.W, c.H
+    e = c.uid("iso")
+    partes = []
+    cores = [CORES[k] for k in PALETA_TEC]
+    for i, (it, x, t) in enumerate(zip(its, xs, tempos)):
+        cf = cor(it.get("cor"), i) if it.get("cor") else cores[i % len(cores)]
+        h = s * (alturas[i] if alturas else 0.9)
+        dy = s * math.tan(math.radians(30))
+        eg = f"{e}b{i}"
+        sombra = f'<polygon points="{x:.1f},{by + 18*u:.1f} {x + s * 1.15:.1f},{by - dy:.1f} {x:.1f},{by - 2 * dy - 18*u:.1f} {x - s * 1.15:.1f},{by - dy:.1f}" fill="{CORES["amarelo"]}" opacity="0.10"/>'
+        partes.append(f'<g id="{eg}s" opacity="0">{sombra}</g><g id="{eg}">{iso_cubo(x, by, s, h, cf, 3 * u)}</g>')
+        c.js.append(f'tl.fromTo("#{eg}s", {{ opacity: 0 }}, {{ opacity: 1, duration: 0.3, immediateRender: false }}, {t:.2f});')
+        c.js.append(f'tl.fromTo("#{eg}", {{ opacity: 0, scaleY: 0.05, svgOrigin: "{x:.0f} {by:.0f}" }}, {{ opacity: 1, scaleY: 1, duration: 0.65, ease: "back.out(1.6)", immediateRender: false }}, {t:.2f});')
+        ei = f"{e}i{i}"
+        yi = by - h - 2 * dy - s * 0.75
+        partes.append(f'<g id="{ei}" opacity="0">{icone_svg(it.get("icone"), x, yi, s * 0.95, cf, 2.0)}</g>')
+        c.js.append(f'tl.fromTo("#{ei}", {{ opacity: 0, y: 30 }}, {{ opacity: 1, y: 0, duration: 0.4, ease: "back.out(2)", immediateRender: false }}, {t + 0.35:.2f});')
+        rep_ = max(1, int((c.d - t - 1.0) / 1.2))
+        c.js.append(f'tl.to("#{ei}", {{ y: -14, duration: 0.6, yoyo: true, repeat: {rep_}, ease: "sine.inOut" }}, {t + 0.8:.2f});')
+        rot = it.get("rotulo")
+        if rot:
+            el_ = c.uid("isol")
+            fs = fit(rot, max(s * 2.6, 200 * u), 40 * u, k=0.62)
+            c.front.append(f'<div style="position:absolute;left:{x - 300 * u:.0f}px;top:{by + 40 * u:.0f}px;width:{600 * u:.0f}px;text-align:center;font-family:\'{FL}\';font-weight:800;'
+                           f'font-size:{fs:.0f}px;letter-spacing:0.08em;color:{TEXTO}"><span id="{el_}" style="white-space:pre"></span></div>')
+            _deco(c, el_, str(rot).upper(), t + 0.3, min(0.9, 0.3 + 0.03 * len(str(rot))))
+        if valores and valores[i]:
+            ev = c.uid("isov")
+            c.front.append(f'<div style="position:absolute;left:{x - 300 * u:.0f}px;top:{by + 100 * u:.0f}px;width:{600 * u:.0f}px;text-align:center;font-family:\'{FT}\';font-weight:800;'
+                           f'font-size:{fit(valores[i], 520 * u, 64 * u, k=0.58):.0f}px;color:{cf}"><span id="{ev}" style="white-space:pre"></span></div>')
+            _deco(c, ev, str(valores[i]).upper(), t + 0.7, 0.8)
+        # feixe de luz no chao ligando ao bloco anterior
+        if i > 0:
+            xa = xs[i - 1] + s + 26 * u
+            xb = x - s - 26 * u
+            if xb > xa + 30 * u:
+                yy = by - dy
+                el2 = f"{e}f{i}"
+                L = xb - xa
+                partes.append(f'<line x1="{xa:.1f}" y1="{yy:.1f}" x2="{xb:.1f}" y2="{yy:.1f}" stroke="#2c4478" stroke-width="{4*u:.1f}" stroke-dasharray="{8*u:.1f} {10*u:.1f}"/>'
+                              f'<line id="{el2}" x1="{xa:.1f}" y1="{yy:.1f}" x2="{xb:.1f}" y2="{yy:.1f}" stroke="{CORES["amarelo"]}" stroke-width="{6*u:.1f}" stroke-linecap="round" '
+                              f'stroke-dasharray="{50*u:.1f} {L + 100*u:.1f}" stroke-dashoffset="{50*u:.1f}" opacity="0"/>')
+                rep2 = max(0, int((c.d - t) / 1.1) - 1)
+                c.js.append(f'tl.set("#{el2}", {{ opacity: 1 }}, {max(0, t - 0.4):.2f});')
+                c.js.append(f'tl.fromTo("#{el2}", {{ strokeDashoffset: {50*u:.1f} }}, {{ strokeDashoffset: {-L:.1f}, duration: 0.9, ease: "power1.in", repeat: {rep2}, repeatDelay: 0.2, immediateRender: false }}, {max(0, t - 0.4):.2f});')
+    _svg(c, e, "".join(partes))
+
+
+def tec_icones(c, d):
+    its = [x if isinstance(x, dict) else {"icone": x} for x in lst(d.get("itens"), 4)]
+    if not its:
+        raise ValueError("icones")
+    u, W, H = c.u, c.W, c.H
+    n = len(its)
+    larg = W * 0.82 / n
+    s = min(140 * u, larg * 0.3)
+    xs = [W * 0.09 + larg * (i + 0.5) for i in range(n)]
+    by = H * (0.66 if not c.vert else 0.62)
+    ts = c.seq(n, ini=0.3, fim=max(0.8, c.d - 3.0))
+    tempos = [max(0.2, c.T(it.get("gatilho"), tt)) for it, tt in zip(its, ts)]
+    tempos[0] = min(tempos[0], 0.6)
+    for i in range(1, n):
+        tempos[i] = max(tempos[i], tempos[i - 1] + 0.5)
+    _blocos(c, its, xs, by, s, tempos, alturas=[0.7 + 0.25 * ((i * 7) % 3) for i in range(n)])
+    c.legenda(d.get("legenda"), max(0.6, c.T(d.get("gatilho_legenda"), min(c.d - 1.5, 1.6))))
+
+
+def tec_versus(c, d):
+    a, b = d.get("a"), d.get("b")
+    if not (isinstance(a, dict) and isinstance(b, dict)):
+        raise ValueError("versus")
+    u, W, H = c.u, c.W, c.H
+    t0 = min(0.8, c.T(d.get("gatilho"), 0.3))
+    tb = max(t0 + 0.8, c.T(d.get("gatilho_b") or b.get("gatilho"), t0 + 1.6))
+    s = 150 * u
+    by = H * (0.68 if not c.vert else 0.62)
+    xs = [W * 0.3, W * 0.7]
+    _blocos(c, [a, b], xs, by, s, [t0, tb], alturas=[float(a.get("altura") or 1.0), float(b.get("altura") or 1.0)],
+            valores=[a.get("valor"), b.get("valor")])
+    ex = c.uid("vsx")
+    c.front.append(f'<div style="position:absolute;left:0;top:{by - 260 * u:.0f}px;width:{W}px;text-align:center;font-family:\'{FL}\';font-weight:800;font-size:{70 * u:.0f}px;color:{CORES["vinho"]}"><span id="{ex}" style="white-space:pre"></span></div>')
+    _deco(c, ex, "VS", (t0 + tb) / 2, 0.5)
+    c.legenda(d.get("legenda"), max(tb + 0.6, c.T(d.get("gatilho_legenda"), tb + 1.0)))
+
+
+def t_chat(c, d):
+    """conversa com uma IA: a pergunta e digitada e a resposta chega token por token, cada um piscando com a sua cor."""
+    perg = str(d.get("pergunta") or "")
+    toks = [str(t) for t in (d.get("tokens") or []) if str(t)] or re.findall(r"\s*\S+", str(d.get("resposta") or ""))
+    if not perg or not toks:
+        raise ValueError("chat")
+    u, W, H = c.u, c.W, c.H
+    if not c.vert:
+        px, pw, py, ph = W * 0.2, W * 0.6, H * 0.08, H * 0.7
+    else:
+        px, pw, py, ph = W * 0.06, W * 0.88, H * 0.3, H * 0.56
+    e = c.uid("chat")
+    fs = 40 * u
+    c.back.append(f'<div id="{e}p" style="position:absolute;left:{px:.0f}px;top:{py:.0f}px;width:{pw:.0f}px;height:{ph:.0f}px;background:#0f1f40;border:{3*u:.1f}px solid #2c4478;border-radius:{26*u:.0f}px;opacity:0">'
+                  f'<div style="height:{70*u:.0f}px;border-bottom:{2*u:.1f}px solid #2c4478;display:flex;align-items:center;gap:{12*u:.0f}px;padding:0 {28*u:.0f}px">'
+                  + "".join(f'<span style="width:{16*u:.0f}px;height:{16*u:.0f}px;border-radius:50%;background:{k}"></span>' for k in (CORES["vinho"], CORES["rosa"], CORES["claro"]))
+                  + f'<span style="margin-left:{16*u:.0f}px;font-family:\'{FL}\';font-weight:700;font-size:{26*u:.0f}px;letter-spacing:0.18em;color:{FRACO}">ASSISTENTE DE IA</span></div></div>')
+    c.js.append(f'tl.fromTo("#{e}p", {{ opacity: 0, y: 40, scale: 0.96 }}, {{ opacity: 1, y: 0, scale: 1, duration: 0.5, ease: "power3.out", immediateRender: false }}, 0.1);')
+    tq = 0.5
+    dq = min(1.6, 0.25 + 0.045 * len(perg))
+    qw = min(pw * 0.72, len(perg) * fs * 0.56 + 60 * u)
+    c.front.append(f'<div id="{e}q" style="position:absolute;left:{px + pw - qw - 34*u:.0f}px;top:{py + 110*u:.0f}px;width:{qw:.0f}px;padding:{18*u:.0f}px {26*u:.0f}px;border-radius:{24*u:.0f}px {24*u:.0f}px {6*u:.0f}px {24*u:.0f}px;'
+                   f'background:{CORES["amarelo"]};color:{TINTA};font-family:\'{FT}\';font-weight:700;font-size:{fs:.0f}px;line-height:1.3;opacity:0"><span id="{e}qs" style="display:inline-block;clip-path:inset(-20% 100% -20% 0%)">{esc(perg)}</span></div>')
+    c.js.append(f'tl.fromTo("#{e}q", {{ opacity: 0, scale: 0.8, transformOrigin: "100% 100%" }}, {{ opacity: 1, scale: 1, duration: 0.3, ease: "back.out(2)", immediateRender: false }}, {tq:.2f});')
+    c.js.append(f'tl.fromTo("#{e}qs", {{ clipPath: "inset(-20% 100% -20% 0%)" }}, {{ clipPath: "inset(-20% -2% -20% 0%)", duration: {dq:.2f}, ease: "steps({max(4, len(perg))})", immediateRender: false }}, {tq + 0.15:.2f});')
+    # digitando...
+    td = tq + dq + 0.35
+    ta = max(td + 0.9, c.T(d.get("gatilho"), td + 0.9))
+    for k in range(3):
+        c.front.append(f'<div id="{e}d{k}" style="position:absolute;left:{px + 60*u + k * 34*u:.0f}px;top:{py + 300*u:.0f}px;width:{18*u:.0f}px;height:{18*u:.0f}px;border-radius:50%;background:{FRACO};opacity:0"></div>')
+        c.js.append(f'tl.fromTo("#{e}d{k}", {{ opacity: 0.2 }}, {{ opacity: 1, duration: 0.25, yoyo: true, repeat: {max(1, int((ta - td) / 0.25) - 1)}, ease: "sine.inOut", immediateRender: false }}, {td + 0.1 * k:.2f});')
+        c.js.append(f'tl.set("#{e}d{k}", {{ opacity: 0 }}, {ta:.2f});')
+    # resposta token por token
+    iv = max(0.12, min(0.32, (c.d - ta - 1.6) / max(1, len(toks))))
+    spans = []
+    for j, tk in enumerate(toks):
+        cor_ = CORES[PALETA_TEC[j % len(PALETA_TEC)]]
+        spans.append(f'<span id="{e}t{j}" style="opacity:0;border-radius:{8*u:.0f}px;white-space:pre-wrap">{html.escape(tk)}</span>')
+        tj = ta + j * iv
+        c.js.append(f'tl.fromTo("#{e}t{j}", {{ opacity: 0, backgroundColor: "{cor_}", color: "{TINTA}" }}, {{ opacity: 1, duration: 0.05, immediateRender: false }}, {tj:.2f});')
+        c.js.append(f'tl.to("#{e}t{j}", {{ backgroundColor: "rgba(0,0,0,0)", color: "{TEXTO}", duration: 0.5, ease: "power1.out" }}, {tj + 0.25:.2f});')
+    aw = pw - 120 * u
+    c.front.append(f'<div style="position:absolute;left:{px + 34*u:.0f}px;top:{py + 270*u:.0f}px;width:{aw:.0f}px;padding:{18*u:.0f}px {26*u:.0f}px;border-radius:{24*u:.0f}px {24*u:.0f}px {24*u:.0f}px {6*u:.0f}px;'
+                   f'background:{OC2};font-family:\'{FT}\';font-weight:600;font-size:{fs:.0f}px;line-height:1.45;color:{TEXTO}">{"".join(spans)}</div>')
+    # contador de tokens
+    ec = c.uid("tkn")
+    c.front.append(f'<div id="{ec}" style="position:absolute;left:{px + pw - 380*u:.0f}px;top:{py + ph - 70*u:.0f}px;width:{340*u:.0f}px;text-align:right;font-family:\'{FL}\';font-weight:800;font-size:{32*u:.0f}px;color:{CORES["rosa"]}">0 tokens</div>')
+    c.js.append(f'(() => {{ const el = document.getElementById("{ec}"); const o = {{ v: 0 }}; tl.fromTo(o, {{ v: 0 }}, {{ v: {len(toks)}, duration: {len(toks) * iv:.2f}, ease: "none", immediateRender: false, '
+                f'onUpdate: () => {{ el.textContent = Math.min({len(toks)}, Math.floor(o.v + 1)) + " tokens"; }} }}, {ta:.2f}); }})();')
+    c.legenda(d.get("legenda"), max(ta + 1.0, c.T(d.get("gatilho_legenda"), c.d - 2.2)))
+
+
+def transicoes_tec(cortes, W, H):
+    """troca de cena em pixels: a tela vira uma grade de quadrados que acende na diagonal e apaga."""
+    u = min(W, H) / 1080
+    nx = 12 if W > H else 7
+    lado = W / nx
+    ny = int(math.ceil(H / lado))
+    els, js = [], []
+    for iy in range(ny):
+        for ix in range(nx):
+            e = f"px{ix}_{iy}"
+            cor_ = CORES["amarelo"] if (ix * 7 + iy * 3) % 11 == 0 else OC2
+            els.append(f'<div id="{e}" style="position:absolute;left:{ix * lado:.1f}px;top:{iy * lado:.1f}px;width:{lado + 1:.1f}px;height:{lado + 1:.1f}px;background:{cor_}"></div>')
+            js.append(f'tl.set("#{e}", {{ scale: 0 }}, 0);')
+            for k, t in enumerate(cortes):
+                dg = (ix + iy) / (nx + ny) if k % 2 == 0 else (nx - ix + iy) / (nx + ny)
+                js.append(f'tl.fromTo("#{e}", {{ scale: 0 }}, {{ scale: 1, duration: 0.14, ease: "power2.out", immediateRender: false }}, {t - 0.3 + dg * 0.18:.3f});')
+                js.append(f'tl.to("#{e}", {{ scale: 0, duration: 0.16, ease: "power2.in" }}, {t + 0.02 + dg * 0.2:.3f});')
+    return f"""<template>
+  <style>#root {{ position: absolute; inset: 0; overflow: hidden; pointer-events: none; }}</style>
+  <div id="root" data-composition-id="trans" data-width="{W}" data-height="{H}" data-layout-allow-overlap>
+    {"".join(els)}
+  </div>
+  <script>
+    const tl = gsap.timeline({{ paused: true }});
+    {chr(10).join("    " + j for j in js).strip()}
+    window.__timelines["trans"] = tl;
+  </script>
+</template>
+"""
+
 TIPOS = {"mapa": t_mapa, "mundo": t_mundo, "silhueta": t_silhueta, "comparar": t_comparar, "bandeiras": t_bandeiras,
          "numero": t_numero, "linha_do_tempo": t_linha, "titulo": t_titulo, "citacao": t_citacao, "espaco": t_espaco,
-         "icones": t_icones, "grafico": t_grafico, "versus": t_versus}
+         "icones": t_icones, "grafico": t_grafico, "versus": t_versus,
+         "tokens": t_tokens, "fluxo": t_fluxo, "rede": t_rede, "morph": t_morph, "chat": t_chat}
 ALIAS = {"linha": "linha_do_tempo", "bandeira": "bandeiras", "comparacao": "comparar", "mapa_mundi": "mundo", "frase": "citacao", "space": "espaco", "orbita": "espaco", "icone": "icones", "processo": "icones", "etapas": "icones", "barras": "grafico", "vs": "versus", "comparar_coisas": "versus"}
 
 
@@ -1391,7 +2066,7 @@ def raiz_html(total, hosts, audios, W, H):
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width={W}, height={H}" />
-    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>{chr(10) + '    <script src="' + VIVUS + '"></script>' if CADERNO else ""}
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>{chr(10) + '    <script src="' + VIVUS + '"></script>' if CADERNO or TEC else ""}{chr(10) + '    <script src="' + FLUBBER + '"></script>' if MARCA == "tec" else ""}
     <style>* {{ margin: 0; padding: 0; box-sizing: border-box; }} html, body {{ width: {W}px; height: {H}px; overflow: hidden; background: {OC}; }}</style>
   </head>
   <body>
@@ -1437,7 +2112,7 @@ def montar_projeto(pasta, cenas, duracoes, capitulos=None, W=1920, H=1080, audio
     for a in assets:
         shutil.copy(f"{AQUI}/geo/bandeiras/{a}.svg", f"{pasta}/assets/bandeiras/{a}.svg")
     if cortes:
-        open(f"{pasta}/compositions/trans.html", "w").write(transicoes_html(cortes, t, W, H))
+        open(f"{pasta}/compositions/trans.html", "w").write(transicoes_tec(cortes, W, H) if TEC else transicoes_html(cortes, t, W, H))
         hosts.append(f'<div id="trans" data-composition-id="trans" data-composition-src="compositions/trans.html" data-start="0" data-duration="{t}" data-track-index="2" data-track-kind="graphics" data-width="{W}" data-height="{H}" style="z-index:5"></div>')
     open(f"{pasta}/index.html", "w").write(raiz_html(t, hosts, audios, W, H))
     json.dump({"$schema": "https://hyperframes.heygen.com/schema/hyperframes.json",

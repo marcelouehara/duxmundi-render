@@ -1,0 +1,16 @@
+{
+  "name": "tec",
+  "version": "1.0.0",
+  "description": "Render do canal **Dux Mundi** (geografia contada como história): Shorts diários e vídeos longos 2x por semana, 100% animados em HyperFrames com mapas. Disparado pelo n8n via `repository_dispatch` (`short` / `longo`).",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "flubber": "^0.4.2",
+    "roughjs": "^4.6.6"
+  }
+}

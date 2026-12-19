@@ -17,7 +17,8 @@ import geo_hf as g
 import capa_ia
 
 MAX_CENAS = 56
-AVISO_DESC = "Animações e mapas ilustrativos. Narração baseada em fatos documentados."
+AVISO_DESC = ("Animações ilustrativas. Narração baseada em fatos documentados." if cm.MARCA == "tec"
+              else "Animações e mapas ilustrativos. Narração baseada em fatos documentados.")
 VOZ_EN = os.environ.get("VOZ_EN") or "bf322df2096a46f18c579d0baa36f41d"
 VOZ_ES = os.environ.get("VOZ_ES") or "c87656721dda48a7906f990f036ce76f"  # Fish "Voz Narrador Documental" (15/12/2026)
 LINGUAS = [("en", "narration_en", VOZ_EN), ("es", "narration_es", VOZ_ES)]
@@ -96,7 +97,7 @@ for lg in faixas:
 CAPA = os.path.abspath("work/capa")
 os.makedirs(CAPA, exist_ok=True)
 # capa com ilustracao do tema (kie); se a IA falhar, a capa antiga do mapa
-if not capa_ia.gerar("duxmundi", job, CAPA):
+if not capa_ia.gerar("tec" if cm.MARCA == "tec" else "duxmundi", job, CAPA):
     open(f"{CAPA}/index.html", "w").write(g.capa_html(job.get("thumb_text") or job["title"], job.get("thumb_paises") or []))
 shutil.copy(f"{PROJ}/hyperframes.json", f"{CAPA}/hyperframes.json")
 cm.run(*cm.HF, "snapshot", CAPA, "--at", "0.5", "--no-end", "-o", os.path.abspath("work/capa_snap"), quiet=False)
