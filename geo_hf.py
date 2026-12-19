@@ -13,6 +13,7 @@ import html
 import json
 import math
 import os
+import random
 import re
 import shutil
 import unicodedata
@@ -49,6 +50,36 @@ if MARCA == "bvamr":
     NOME_MARCA, TXT_CAP = "BEM-VINDO AO MUNDO REAL", "CAPÍTULO"
     FT, FL = "Nunito", "Nunito"
 TEXTO = TINTA if MARCA == "bvamr" else PAPEL  # texto direto sobre o fundo
+# caderno (BVAMR): tudo e desenhado a caneta na hora (Vivus em modo manual, guiado pela timeline: deterministico)
+CADERNO = MARCA == "bvamr" and os.environ.get("CADERNO", "1") == "1"
+VIVUS = "https://cdn.jsdelivr.net/npm/vivus@0.4.6/dist/vivus.min.js"
+
+
+def _semente(txt):
+    return sum((i + 1) * ord(ch) for i, ch in enumerate(str(txt)))
+
+
+def rabisco_circulo(x, y, rx, ry, semente, voltas=1.06, n=72, abre=0.025):
+    """circulo feito a mao: raio oscila de leve e a ponta passa um pouco do inicio, como caneta."""
+    rnd = random.Random(semente)
+    a0, f1, f2 = rnd.uniform(0, 6.283), rnd.uniform(0, 6.283), rnd.uniform(0, 6.283)
+    pts = []
+    for k in range(n + 1):
+        a = a0 + 6.283 * voltas * k / n
+        q = 1 + 0.03 * math.sin(3 * a + f1) + 0.015 * math.sin(7 * a + f2) + abre * k / n
+        pts.append(f"{x + math.cos(a) * rx * q:.1f} {y + math.sin(a) * ry * q:.1f}")
+    return "M" + " L".join(pts)
+
+
+def rabisco_linha(x0, x1, y, semente, amp=7.0, n=28):
+    """sublinhado feito a mao: leve ondulacao e subida no fim."""
+    rnd = random.Random(semente)
+    f = rnd.uniform(0, 6.283)
+    pts = []
+    for k in range(n + 1):
+        fr = k / n
+        pts.append(f"{x0 + (x1 - x0) * fr:.1f} {y + amp * math.sin(fr * 9 + f) * 0.6 + amp * 0.5 * math.sin(fr * 23 + f) * 0.4 - amp * 1.2 * fr:.1f}")
+    return "M" + " L".join(pts)
 ORDEM = ["vinho", "amarelo", "rosa", "roxo", "claro"]
 CARD = 3.0
 
@@ -243,6 +274,16 @@ class Cena:
     def anim(s, el, t, de="{ opacity: 0, y: 30 }", para="{ opacity: 1, y: 0, duration: 0.45, ease: \"power3.out\" }"):
         s.js.append(f'tl.fromTo("#{el}", {de}, {para}, {t});')
 
+    def desenhar(s, el, t, dur, tipo="oneByOne"):
+        """traco aparecendo como caneta (Vivus manual): a timeline diz o quanto do desenho ja foi feito."""
+        s.js.append(f'(() => {{ const v = new Vivus("{el}", {{ type: "{tipo}", start: "manual", duration: 100, pathTimingFunction: Vivus.EASE_OUT }}); '
+                    f'v.setFrameProgress(0); const o = {{ p: 0 }}; tl.fromTo(o, {{ p: 0 }}, {{ p: 1, duration: {dur:.2f}, ease: "none", immediateRender: false, '
+                    f'onUpdate: () => v.setFrameProgress(o.p) }}, {t:.2f}); }})();')
+
+    def escrever(s, el, t, dur):
+        """texto sendo escrito da esquerda para a direita (o elemento ja nasce com clip-path fechado)."""
+        s.js.append(f'tl.fromTo("#{el}", {{ clipPath: "inset(-20% 100% -20% 0%)" }}, {{ clipPath: "inset(-20% -2% -20% 0%)", duration: {dur:.2f}, ease: "none", immediateRender: false }}, {t:.2f});')
+
     def bandeira(s, code):
         p = paises().get(code or "", {})
         i2 = p.get("iso2")
@@ -260,8 +301,11 @@ class Cena:
         fs = fit(txt, (s.W - 240 * u) , 46 * u, k=0.6, minimo=26 * u)
         top = s.H - (300 if s.vert else 150) * u
         s.front.append(f'<div id="{e}" style="position:absolute;left:0;top:{top:.0f}px;width:{s.W}px;text-align:center" data-layout-allow-overlap>'
-                       f'<span style="display:inline-block;padding:{10*u:.0f}px {30*u:.0f}px;background:{PAPEL};color:{TINTA};font-family:\'{FL}\';font-weight:800;font-size:{fs:.0f}px;letter-spacing:0.04em;border-left:{10*u:.0f}px solid {CORES["vinho"]}">{esc(txt, True)}</span></div>')
-        s.anim(e, t, "{ opacity: 0, y: 40 }")
+                       f'<span id="{e}s" style="{"clip-path:inset(-20% 100% -20% 0%);" if CADERNO else ""}display:inline-block;padding:{10*u:.0f}px {30*u:.0f}px;background:{PAPEL};color:{TINTA};font-family:\'{FL}\';font-weight:800;font-size:{fs:.0f}px;letter-spacing:0.04em;border-left:{10*u:.0f}px solid {CORES["vinho"]}">{esc(txt, True)}</span></div>')
+        if CADERNO:
+            s.escrever(f"{e}s", t, min(1.2, 0.3 + 0.03 * len(txt)))
+        else:
+            s.anim(e, t, "{ opacity: 0, y: 40 }")
 
     # ---------- mapa ----------
     def plano_camera(s, ini, alvo, meio, focos):
@@ -819,14 +863,33 @@ def t_numero(c, d):
     # empurrao lento ate o fim da cena e barra que cresce embaixo do numero
     if c.d > t + 1.8:
         c.js.append(f'tl.to("#{e}", {{ scale: 1.06, duration: {c.d - t - 0.6:.2f}, ease: "none" }}, {t + 0.6});')
-    eb = c.uid("nbar")
-    c.front.append(f'<div id="{eb}" style="position:absolute;left:{W/2 - 220*u:.0f}px;top:{H*0.5 + 125*u:.0f}px;width:{440*u:.0f}px;height:{8*u:.0f}px;background:{CORES["vinho"]};transform-origin:left center"></div>')
-    c.js.append(f'tl.fromTo("#{eb}", {{ scaleX: 0 }}, {{ scaleX: 1, duration: 1.2, ease: "power2.out" }}, {t + 0.2});')
     leg = d.get("legenda")
+    if CADERNO:
+        ec = c.uid("ncirc")
+        cy = H * 0.5 - 140 * u + fs * 0.5
+        rx = min(W * 0.46, len(txt) * fs * 0.34 + 90 * u)
+        c.front.append(f'<svg style="position:absolute;left:0;top:0;width:{W}px;height:{H}px" viewBox="0 0 {W} {H}"><g id="{ec}" fill="none" stroke="{CORES["vinho"]}" stroke-width="{10 * u:.1f}" stroke-linecap="round">'
+                       f'<path d="{rabisco_circulo(W / 2, cy - fs * 0.04, rx, fs * 0.6, _semente(ec), voltas=1.12, abre=0.06)}"/></g></svg>')
+        c.desenhar(ec, max(t + 0.5, tr + rola - 0.4), 0.8)
+        if leg:
+            el2 = c.uid("nsub")
+            lw = min(W - 300 * u, len(str(leg)) * 54 * u * 0.62)
+            c.front.append(f'<svg style="position:absolute;left:0;top:0;width:{W}px;height:{H}px" viewBox="0 0 {W} {H}"><g id="{el2}" fill="none" stroke="{CORES["rosa"]}" stroke-width="{9 * u:.1f}" stroke-linecap="round">'
+                           f'<path d="{rabisco_linha(W / 2 - lw / 2, W / 2 + lw / 2, H * 0.5 + 240 * u, _semente(el2), 6 * u)}"/></g></svg>')
+            c.desenhar(el2, t + 1.2, 0.5)
+    else:
+        eb = c.uid("nbar")
+        c.front.append(f'<div id="{eb}" style="position:absolute;left:{W/2 - 220*u:.0f}px;top:{H*0.5 + 125*u:.0f}px;width:{440*u:.0f}px;height:{8*u:.0f}px;background:{CORES["vinho"]};transform-origin:left center"></div>')
+        c.js.append(f'tl.fromTo("#{eb}", {{ scaleX: 0 }}, {{ scaleX: 1, duration: 1.2, ease: "power2.out" }}, {t + 0.2});')
     if leg:
         e = c.uid("nl")
-        c.front.append(f'<div id="{e}" style="position:absolute;left:{100*u:.0f}px;top:{H*0.5 + 160*u:.0f}px;width:{W - 200*u:.0f}px;text-align:center;font-family:\'{FL}\';font-weight:800;font-size:{fit(leg, W - 200*u, 54*u, k=0.62):.0f}px;letter-spacing:0.1em;color:{TEXTO}">{esc(leg, True)}</div>')
-        c.anim(e, t + 0.4)
+        if CADERNO:
+            c.front.append(f'<div id="{e}" style="position:absolute;left:{100*u:.0f}px;top:{H*0.5 + 160*u:.0f}px;width:{W - 200*u:.0f}px;text-align:center;font-family:\'{FL}\';font-weight:800;font-size:{fit(leg, W - 200*u, 54*u, k=0.62):.0f}px;letter-spacing:0.1em;color:{TEXTO}">'
+                           f'<span id="{e}s" style="display:inline-block;clip-path:inset(-20% 100% -20% 0%)">{esc(leg, True)}</span></div>')
+            c.escrever(f"{e}s", t + 0.4, min(1.2, 0.3 + 0.03 * len(str(leg))))
+        else:
+            c.front.append(f'<div id="{e}" style="position:absolute;left:{100*u:.0f}px;top:{H*0.5 + 160*u:.0f}px;width:{W - 200*u:.0f}px;text-align:center;font-family:\'{FL}\';font-weight:800;font-size:{fit(leg, W - 200*u, 54*u, k=0.62):.0f}px;letter-spacing:0.1em;color:{TEXTO}">{esc(leg, True)}</div>')
+            c.anim(e, t + 0.4)
 
 
 def t_linha(c, d):
@@ -889,8 +952,20 @@ def t_titulo(c, d):
         y = H / 2 - (n * 170 * u) / 2 + i * 190 * u
         e = c.uid("tt")
         col = TEXTO if i == 0 else CORES["amarelo"]
+        ti = 0.2 if i == 0 else c.T(l.get("gatilho"), 0.9)
+        if CADERNO:
+            dur = min(1.6, 0.35 + 0.045 * len(str(txt)))
+            c.front.append(f'<div id="{e}" style="position:absolute;left:{120*u:.0f}px;top:{y:.0f}px;width:{W - 240*u:.0f}px;text-align:center;font-family:\'{FT}\';font-weight:900;font-size:{fs:.0f}px;line-height:1.05;color:{col}">'
+                           f'<span id="{e}s" style="display:inline-block;clip-path:inset(-20% 100% -20% 0%)">{esc(txt)}</span></div>')
+            c.escrever(f"{e}s", ti, dur)
+            larg = min(W - 300 * u, len(str(txt)) * fs * 0.5)
+            es = c.uid("sub")
+            c.front.append(f'<svg style="position:absolute;left:0;top:0;width:{W}px;height:{H}px" viewBox="0 0 {W} {H}"><g id="{es}" fill="none" stroke="{CORES["vinho"] if i == 0 else CORES["rosa"]}" '
+                           f'stroke-width="{11 * u:.1f}" stroke-linecap="round"><path d="{rabisco_linha(W / 2 - larg / 2, W / 2 + larg / 2, y + fs * 1.08, _semente(es), 8 * u)}"/></g></svg>')
+            c.desenhar(es, ti + dur + 0.05, 0.55)
+            continue
         c.front.append(f'<div id="{e}" style="position:absolute;left:{120*u:.0f}px;top:{y:.0f}px;width:{W - 240*u:.0f}px;text-align:center;font-family:\'{FT}\';font-weight:900;font-size:{fs:.0f}px;line-height:1.05;color:{col}">{esc(txt)}</div>')
-        c.anim(e, 0.2 if i == 0 else c.T(l.get("gatilho"), 0.9), "{ opacity: 0, y: 50 }")
+        c.anim(e, ti, "{ opacity: 0, y: 50 }")
 
 
 def t_citacao(c, d):
@@ -1042,6 +1117,22 @@ def _bolha(c, e, x, y, r, cor_fundo, nome, rotulo, t, rot_fs=None, rot_dy=None):
     fs = rot_fs or fit(rotulo or "", r * 3.2, 46 * u, k=0.6)
     lbl = (f'<text x="{x:.1f}" y="{y + (rot_dy or r + 62 * u):.1f}" text-anchor="middle" font-family="{FT}" font-weight="900" font-size="{fs:.1f}" fill="{TEXTO}">{esc(rotulo, True)}</text>'
            if rotulo else "")
+    if CADERNO:
+        sem = _semente(e)
+        dd = rabisco_circulo(x, y, r, r, sem)
+        lbl = lbl.replace("<text ", f'<text id="{e}l" style="clip-path:inset(-20% 100% -20% 0%)" ', 1)
+        g = (f'<g id="{e}"><path id="{e}s" d="{rabisco_circulo(x + 8 * u, y + 10 * u, r, r, sem)}" fill="{TINTA}" opacity="0"/>'
+             f'<path id="{e}f" d="{dd}" fill="{cor_fundo}" fill-opacity="0" stroke="none"/>'
+             f'<g id="{e}d"><path d="{dd}" fill="none" stroke="{TINTA}" stroke-width="{sw:.1f}" stroke-linecap="round" stroke-linejoin="round"/>'
+             f'{icone_svg(nome, x, y, r * 1.15, TINTA, 2.1)}</g>{lbl}</g>')
+        c.desenhar(f"{e}d", t, 1.2)
+        c.js.append(f'tl.fromTo("#{e}f", {{ fillOpacity: 0 }}, {{ fillOpacity: 1, duration: 0.35, ease: "power1.out", immediateRender: false }}, {t + 0.75:.2f});')
+        c.js.append(f'tl.fromTo("#{e}s", {{ opacity: 0 }}, {{ opacity: 0.18, duration: 0.3, immediateRender: false }}, {t + 0.6:.2f});')
+        if rotulo:
+            c.escrever(f"{e}l", t + 0.55, min(0.9, 0.25 + 0.04 * len(rotulo)))
+        rep = max(1, int((c.d - t - 1.3) / 1.6))
+        c.js.append(f'tl.to("#{e}", {{ rotation: 3, duration: 0.8, yoyo: true, repeat: {rep}, ease: "sine.inOut", svgOrigin: "{x:.0f} {y:.0f}" }}, {t + 1.3:.2f});')
+        return g
     g = (f'<g id="{e}"><circle cx="{x + 8 * u:.1f}" cy="{y + 10 * u:.1f}" r="{r:.1f}" fill="{TINTA}" opacity="0.18"/>'
          f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" fill="{cor_fundo}" stroke="{TINTA}" stroke-width="{sw:.1f}"/>'
          f'{icone_svg(nome, x, y, r * 1.15, TINTA, 2.1)}{lbl}</g>')
@@ -1074,7 +1165,10 @@ def t_icones(c, d):
         raios = "".join(f'<line x1="{x + math.cos(a) * r * 1.25:.1f}" y1="{y + math.sin(a) * r * 1.25:.1f}" x2="{x + math.cos(a) * r * 1.55:.1f}" y2="{y + math.sin(a) * r * 1.55:.1f}" '
                         f'stroke="{TINTA}" stroke-width="{9 * u:.1f}" stroke-linecap="round"/>' for a in [k * math.pi / 6 for k in range(12)])
         partes.append(f'<g id="{e}r">{raios}</g>')
-        c.js.append(f'tl.fromTo("#{e}r", {{ opacity: 0, scale: 0.6, svgOrigin: "{x:.0f} {y:.0f}" }}, {{ opacity: 1, scale: 1, duration: 0.5, ease: "back.out(2)" }}, {t + 0.3:.2f});')
+        if CADERNO:
+            c.desenhar(f"{e}r", t + 0.9, 0.8, "sync")
+        else:
+            c.js.append(f'tl.fromTo("#{e}r", {{ opacity: 0, scale: 0.6, svgOrigin: "{x:.0f} {y:.0f}" }}, {{ opacity: 1, scale: 1, duration: 0.5, ease: "back.out(2)" }}, {t + 0.3:.2f});')
         c.js.append(f'tl.to("#{e}r", {{ rotation: 30, duration: {max(1, c.d - t - 0.8):.2f}, ease: "none", svgOrigin: "{x:.0f} {y:.0f}" }}, {t + 0.8:.2f});')
         partes.append(_bolha(c, f"{e}0", x, y, r, cor(it.get("cor"), 2) if it.get("cor") else CORES["rosa"], it.get("icone"), it.get("rotulo"), t, 64 * u, r * 1.55 + 80 * u))
     else:
@@ -1093,10 +1187,16 @@ def t_icones(c, d):
                     ea = f"{e}a{i}"
                     my = y - 40 * u
                     h = 26 * u
-                    partes.append(f'<path id="{ea}" d="M{x0:.1f} {y:.1f} Q{(x0 + x1) / 2:.1f} {my:.1f} {x1:.1f} {y:.1f}" pathLength="1" fill="none" stroke="{TINTA}" stroke-width="{8 * u:.1f}" stroke-linecap="round" stroke-dasharray="1" stroke-dashoffset="1"/>'
-                                  f'<path id="{ea}h" d="M{x1 - h:.1f} {y - h * 0.8:.1f} L{x1 + 4 * u:.1f} {y:.1f} L{x1 - h:.1f} {y + h * 0.8:.1f}" fill="none" stroke="{TINTA}" stroke-width="{8 * u:.1f}" stroke-linecap="round" stroke-linejoin="round" opacity="0"/>')
-                    c.js.append(f'tl.to("#{ea}", {{ strokeDashoffset: 0, duration: 0.45, ease: "power2.inOut" }}, {max(0, t - 0.45):.2f});')
-                    c.js.append(f'tl.to("#{ea}h", {{ opacity: 1, duration: 0.1 }}, {t:.2f});')
+                    if CADERNO:
+                        partes.append(f'<g id="{ea}" fill="none" stroke="{TINTA}" stroke-width="{8 * u:.1f}" stroke-linecap="round" stroke-linejoin="round">'
+                                      f'<path d="M{x0:.1f} {y + 4 * u:.1f} Q{(x0 + x1) / 2:.1f} {my - 6 * u:.1f} {x1:.1f} {y:.1f}"/>'
+                                      f'<path d="M{x1 - h:.1f} {y - h * 0.8:.1f} L{x1 + 4 * u:.1f} {y:.1f} L{x1 - h * 0.9:.1f} {y + h * 0.85:.1f}"/></g>')
+                        c.desenhar(ea, max(0, t - 0.6), 0.6)
+                    else:
+                        partes.append(f'<path id="{ea}" d="M{x0:.1f} {y:.1f} Q{(x0 + x1) / 2:.1f} {my:.1f} {x1:.1f} {y:.1f}" pathLength="1" fill="none" stroke="{TINTA}" stroke-width="{8 * u:.1f}" stroke-linecap="round" stroke-dasharray="1" stroke-dashoffset="1"/>'
+                                      f'<path id="{ea}h" d="M{x1 - h:.1f} {y - h * 0.8:.1f} L{x1 + 4 * u:.1f} {y:.1f} L{x1 - h:.1f} {y + h * 0.8:.1f}" fill="none" stroke="{TINTA}" stroke-width="{8 * u:.1f}" stroke-linecap="round" stroke-linejoin="round" opacity="0"/>')
+                        c.js.append(f'tl.to("#{ea}", {{ strokeDashoffset: 0, duration: 0.45, ease: "power2.inOut" }}, {max(0, t - 0.45):.2f});')
+                        c.js.append(f'tl.to("#{ea}h", {{ opacity: 1, duration: 0.1 }}, {t:.2f});')
             cf = cor(it.get("cor"), i) if it.get("cor") else cores[i % len(cores)]
             partes.append(_bolha(c, f"{e}{i}", x, y, r, cf, it.get("icone"), it.get("rotulo"), t))
     _svg(c, e, "".join(partes))
@@ -1291,7 +1391,7 @@ def raiz_html(total, hosts, audios, W, H):
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width={W}, height={H}" />
-    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>{chr(10) + '    <script src="' + VIVUS + '"></script>' if CADERNO else ""}
     <style>* {{ margin: 0; padding: 0; box-sizing: border-box; }} html, body {{ width: {W}px; height: {H}px; overflow: hidden; background: {OC}; }}</style>
   </head>
   <body>
