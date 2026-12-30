@@ -109,7 +109,12 @@ class Banco:
     def commons(s, busca):
         q = urllib.parse.urlencode({"action": "query", "format": "json", "list": "search", "srsearch": busca,
                                     "srnamespace": 6, "srlimit": 15})
-        return _info([r["title"] for r in _json("https://commons.wikimedia.org/w/api.php?" + q)["query"]["search"]])
+        for k in range(3):  # sem "query" = limite de uso do Commons: espera e tenta de novo
+            j = _json("https://commons.wikimedia.org/w/api.php?" + q)
+            if "query" in j:
+                return _info([r["title"] for r in j["query"]["search"]])
+            time.sleep(6 * (k + 1))
+        return []
 
     def nasa(s, busca):
         q = urllib.parse.urlencode({"q": busca, "media_type": "image"})
