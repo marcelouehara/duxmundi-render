@@ -58,7 +58,20 @@ if MARCA == "tec":
     FRACO, BRILHO, VIZINHO = "#6f86b8", "#1a2d55", "#24396a"
     NOME_MARCA, TXT_CAP = "DUX TECH", "CAPÍTULO"
     FT, FL = "Outfit", "JetBrains Mono"
-TEXTO = TINTA if MARCA == "bvamr" else PAPEL  # texto direto sobre o fundo
+if MARCA == "futebol":
+    # Futebol Raiz Filmes (30/12/2026): revista esportiva anos 80, igual ao longo (cenas_hf.py do futebolraiz-render).
+    # Fundo creme com reticula, tinta quase preta. "amarelo" = destaque de numero (vermelho, para ler no creme).
+    OC, OC2, TERRA, BORDA, PAPEL, TINTA = "#efe6d2", "#e3d8bf", "#f7f3ea", "#1e1a16", "#f7f3ea", "#1e1a16"
+    CORES = {"vinho": "#3d5a8a", "amarelo": "#b5452f", "rosa": "#e8b931", "roxo": "#2f5d3a", "claro": "#e07b2e",
+             "terracota": "#b5452f", "mostarda": "#e8b931", "verde": "#2f5d3a", "azul": "#3d5a8a",
+             "vermelho": "#b5452f", "laranja": "#e07b2e"}
+    FRACO, BRILHO, VIZINHO = "#8c8577", "#e8dcc0", "#d9ccb0"
+    NOME_MARCA, TXT_CAP = "FUTEBOL RAIZ FILMES", "CAPÍTULO"
+    FT, FL = "Oswald", "Oswald"
+CLARO = MARCA in ("bvamr", "futebol")  # fundo claro: texto escuro, sem vinheta escura
+TEXTO = TINTA if CLARO else PAPEL  # texto direto sobre o fundo
+KB = TINTA if CLARO else "#ffffff"  # legenda palavra por palavra dos Shorts
+QB, QT = (TINTA, PAPEL) if MARCA == "futebol" else (PAPEL, TINTA)  # caixa da citacao (futebol: escura, igual ao longo)
 # caderno (BVAMR) e planta (tec): tudo e desenhado a caneta na hora (Vivus em modo manual, guiado pela timeline: deterministico)
 CADERNO = MARCA == "bvamr" and os.environ.get("CADERNO", "1") == "1"
 TEC = MARCA == "tec"  # Dux Tech: painel tecnico (decodifica, placar, isometrico, pixels); nada feito a mao
@@ -105,6 +118,9 @@ def fundo_css(u):
     if MARCA == "bvamr":
         return (f"background:{OC};background-image:linear-gradient(90deg, transparent {150*u:.0f}px, #f2a7a7 {150*u:.0f}px, #f2a7a7 {154*u:.0f}px, transparent {154*u:.0f}px),"
                 f"linear-gradient({OC2} 2px, transparent 2px);background-size:100% 100%, 100% {64*u:.0f}px")
+    if MARCA == "futebol":  # reticula de revista impressa
+        return (f"background:{OC};background-image:radial-gradient(rgba(30,26,22,0.10) {1.4*u:.1f}px, transparent {1.9*u:.1f}px);"
+                f"background-size:{8*u:.0f}px {8*u:.0f}px")
     return (f"background:{OC};background-image:linear-gradient({OC2} 2px, transparent 2px),linear-gradient(90deg, {OC2} 2px, transparent 2px);"
             f"background-size:{120*u:.0f}px {120*u:.0f}px;background-position:center center")
 
@@ -145,6 +161,8 @@ def norm(s):
 
 def fit(txt, maxw, size, k=0.55, minimo=24):
     n = max(len(str(txt)), 1)
+    if MARCA == "futebol":  # Oswald e condensada: cabe mais letra na mesma largura
+        k *= 0.74
     return int(max(minimo, min(size, maxw / (k * n))))
 
 
@@ -605,7 +623,7 @@ class Cena:
             t1 = ini[blocos[bi + 1][0]] if bi + 1 < len(blocos) else s.d
             txt = " ".join(ws[i] for i in b)
             fs = fit(txt, W - 140 * u, 92 * u, k=0.62, minimo=54 * u)
-            spans = "".join(f'<span id="{e}w{j}" style="color:#ffffff">{esc(ws[i], True)} </span>' for j, i in enumerate(b))
+            spans = "".join(f'<span id="{e}w{j}" style="color:{KB}">{esc(ws[i], True)} </span>' for j, i in enumerate(b))
             s.topo.append(f'<div id="{e}" style="position:absolute;left:{70*u:.0f}px;top:{250*u:.0f}px;width:{W - 140*u:.0f}px;text-align:center;'
                            f'font-family:\'{FT}\';font-weight:900;font-size:{fs:.0f}px;line-height:1.1;-webkit-text-stroke:{9*u:.0f}px {OC};paint-order:stroke fill;opacity:0" data-layout-allow-overlap>{spans}</div>')
             s.js.append(f'tl.set("#{e}", {{ opacity: 1 }}, {t0});')
@@ -615,7 +633,7 @@ class Cena:
             for j, i in enumerate(b):
                 s.js.append(f'tl.set("#{e}w{j}", {{ color: "{CORES["amarelo"]}" }}, {ini[i]});')
                 if j + 1 < len(b):
-                    s.js.append(f'tl.set("#{e}w{j}", {{ color: "#ffffff" }}, {ini[b[j + 1]]});')
+                    s.js.append(f'tl.set("#{e}w{j}", {{ color: "{KB}" }}, {ini[b[j + 1]]});')
 
     # ---------- html ----------
     def html(s, fundo=True, mov=True):
@@ -650,7 +668,7 @@ class Cena:
   <style>#root {{ position: absolute; inset: 0; background: {OC}; overflow: hidden; }}</style>
   <div id="root" data-composition-id="{s.p}" data-width="{s.W}" data-height="{s.H}">
     {body}
-    {"" if MARCA == "bvamr" else f'<div style="position:absolute;inset:0;box-shadow:inset 0 0 {220*s.u:.0f}px rgba(5,12,20,0.55);pointer-events:none" data-layout-ignore></div>'}
+    {"" if CLARO else f'<div style="position:absolute;inset:0;box-shadow:inset 0 0 {220*s.u:.0f}px rgba(5,12,20,0.55);pointer-events:none" data-layout-ignore></div>'}
   </div>
   <script>
     const tl = gsap.timeline({{ paused: true }});
@@ -1010,10 +1028,13 @@ def t_citacao(c, d):
     u, W, H = c.u, c.W, c.H
     w = W - 300 * u
     e = c.uid("q")
-    c.front.append(f'<div id="{e}" style="position:absolute;left:{150*u:.0f}px;top:{H*0.5 - 220*u:.0f}px;width:{w:.0f}px;padding:{50*u:.0f}px {60*u:.0f}px;background:{PAPEL};border-left:{16*u:.0f}px solid {CORES["vinho"]}">'
-                   f'<div style="font-family:\'Playfair Display\';font-style:italic;font-weight:700;font-size:{fit(txt, w * 2.2, 70*u, k=0.5):.0f}px;line-height:1.2;color:{TINTA}">“{esc(txt)}”</div>'
-                   f'<div style="margin-top:{24*u:.0f}px;font-family:\'{FL}\';font-weight:800;font-size:{36*u:.0f}px;letter-spacing:0.1em;color:{CORES["vinho"]}">{esc(d.get("autor"), True)}</div></div>')
-    c.anim(e, c.T(d.get("gatilho"), 0.3), "{ opacity: 0, x: -60 }", '{ opacity: 1, x: 0, duration: 0.5, ease: "power3.out" }')
+    c.front.append(f'<div id="{e}" style="position:absolute;left:{150*u:.0f}px;top:{H*0.5 - 220*u:.0f}px;width:{w:.0f}px;padding:{50*u:.0f}px {60*u:.0f}px;background:{QB};border-left:{16*u:.0f}px solid {CORES["vinho"]}">'
+                   f'<div style="font-family:\'Playfair Display\';font-style:italic;font-weight:700;font-size:{fit(txt, w * 2.2, 70*u, k=0.5):.0f}px;line-height:1.2;color:{QT}">“{esc(txt)}”</div>'
+                   f'<div style="margin-top:{24*u:.0f}px;font-family:\'{FL}\';font-weight:800;font-size:{36*u:.0f}px;letter-spacing:0.1em;color:{CORES["rosa"] if MARCA == "futebol" else CORES["vinho"]}">{esc(d.get("autor"), True)}</div></div>')
+    tq = c.T(d.get("gatilho"), 0.3)
+    if MARCA == "futebol":
+        tq = min(tq, 0.8)
+    c.anim(e, tq, "{ opacity: 0, x: -60 }", '{ opacity: 1, x: 0, duration: 0.5, ease: "power3.out" }')
 
 
 # corpos celestes da cena "espaco": raio relativo (estilizado, nao em escala) e gradiente (claro, escuro)
@@ -1969,9 +1990,10 @@ def transicoes_tec(cortes, W, H):
 ESTILO_IA = {"dustlight": "vintage storybook illustration in sepia, black ink and warm gold tones on aged paper",
              "duxmundi": "flat illustration in wine red, soft pink and cream colors",
              "tec": "flat tech illustration in navy blue, cyan and white",
-             "bvamr": "childlike notebook doodle with bright crayon colors on white paper"}.get(MARCA, "flat illustration")
+             "bvamr": "childlike notebook doodle with bright crayon colors on white paper",
+             "futebol": "retro 1970s sports magazine illustration, flat muted colors (mustard, faded red, navy, grass green) on cream paper"}.get(MARCA, "flat illustration")
 JORNAL = {"dustlight": ("THE DUSTLIGHT GAZETTE", "Illustration"), "duxmundi": ("GAZETA DUX MUNDI", "Ilustração"),
-          "tec": ("DUX TECH NEWS", "Ilustração"), "bvamr": ("JORNAL DO MUNDO REAL", "Ilustração")}.get(MARCA, ("GAZETA", "Ilustração"))
+          "tec": ("DUX TECH NEWS", "Ilustração"), "bvamr": ("JORNAL DO MUNDO REAL", "Ilustração"), "futebol": ("GAZETA DO FUTEBOL RAIZ", "Ilustração")}.get(MARCA, ("GAZETA", "Ilustração"))
 
 
 def tam_img(path):
@@ -2000,6 +2022,10 @@ def _img_spec(c, d):
         raise ValueError("sem imagem")
     w, h = tam_img(os.path.join(c.pasta, rel))
     return rel, w / max(h, 1)
+
+
+FILTRO_FOTO = {"dustlight": "filter:sepia(0.35) contrast(1.05);",
+               "futebol": "filter:sepia(0.22) saturate(0.85) contrast(1.06);"}.get(MARCA, "")  # futebol: cara de foto de revista antiga
 
 
 def _chave(c, txt, t, x, y, maxw):
@@ -2041,11 +2067,11 @@ def t_foto(c, d):
         x, y = (W - bw) / 2 + lado * 60 * u, (H - bh) / 2 - 30 * u
     e, im = c.uid("fo"), c.uid("im")
     pad = 16 * u
-    papel = "#fbf3e2" if MARCA != "tec" else "#e8f1ff"
+    papel = {"tec": "#e8f1ff", "futebol": "#ffffff"}.get(MARCA, "#fbf3e2")
     c.back.append(f'<div id="{e}" style="position:absolute;left:{x - pad:.0f}px;top:{y - pad:.0f}px;width:{bw + 2*pad:.0f}px;height:{bh + 2*pad:.0f}px;'
                   f'background:{papel};padding:{pad:.0f}px;box-shadow:0 {30*u:.0f}px {80*u:.0f}px rgba(0,0,0,0.65)">'
                   f'<div style="width:100%;height:100%;overflow:hidden"><img id="{im}" src="{rel}" style="width:100%;height:100%;object-fit:cover;'
-                  f'{"filter:sepia(0.35) contrast(1.05);" if MARCA == "dustlight" else ""}"></div></div>')
+                  f'{FILTRO_FOTO}"></div></div>')
     rot = lado * (2.5 + (sum(map(ord, c.p)) % 3))
     c.js.append(f'tl.fromTo("#{e}", {{ y: {H*0.9:.0f}, rotation: {-rot*3:.1f}, opacity: 1 }}, {{ y: 0, rotation: {rot*0.4:.1f}, duration: 0.85, ease: "power3.out" }}, 0.05);')
     c.js.append(f'tl.to("#{e}", {{ rotation: {-rot*0.3:.1f}, duration: {max(1.0, c.d - 0.9):.2f}, ease: "none" }}, 0.9);')
@@ -2127,12 +2153,97 @@ def t_jornal(c, d):
     c.js.append(f'tl.to("#{e}", {{ scale: {zoom}, y: {(ph * 0.12 if not c.vert else 0):.0f}, rotation: {lado * 0.8}, duration: {max(1.0, c.d - 1.4):.2f}, ease: "sine.inOut" }}, 1.1);')
     c.js.append(f'tl.fromTo("#{im}", {{ scale: 1 }}, {{ scale: 1.12, duration: {c.d:.2f}, ease: "none" }}, 0);')
 
+# ---------------- placar (Futebol Raiz, 30/12/2026): vale em vertical e horizontal ----------------
+COR_TIME = {"amarelo": "#e8b931", "azul": "#3d5a8a", "vermelho": "#b5452f", "verde": "#2f5d3a", "branco": "#f7f3ea",
+            "preto": "#1e1a16", "celeste": "#7fb3d5", "laranja": "#e07b2e", "grena": "#7a2333", "cinza": "#8c8577", "roxo": "#5b3f7a"}
+
+
+def _cor_time(nome, padrao):
+    return COR_TIME.get(norm(nome), padrao)
+
+
+def _claro(hexa):
+    h = hexa.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    return 0.299 * r + 0.587 * g + 0.114 * b > 150
+
+
+def t_placar(c, d):
+    """placar de jogo: dois times com a cor da camisa, digitos rolando ate o resultado quando a fala chega nele,
+    e ate 4 gols (minuto + autor) entrando um a um. Ex.: {"tipo":"placar","time_a":"Itália","cor_a":"azul","gols_a":3,
+    "time_b":"Brasil","cor_b":"amarelo","gols_b":2,"gols":[{"min":"5'","autor":"Rossi","lado":"a"}],"gatilho":"três a dois"}"""
+    ta, tb = str(d.get("time_a") or "").strip(), str(d.get("time_b") or "").strip()
+    try:
+        ga, gb = int(d.get("gols_a")), int(d.get("gols_b"))
+    except (TypeError, ValueError):
+        raise ValueError("placar")
+    if not ta or not tb or not (0 <= ga <= 19 and 0 <= gb <= 19):
+        raise ValueError("placar")
+    u, W, H = c.u, c.W, c.H
+    tg = c.T(d.get("gatilho"), 1.2)
+    t0 = 0.15
+    bw = min(W - 120 * u, 1300 * u)
+    bh = (560 if c.vert else 470) * u
+    x0, y0 = (W - bw) / 2, (H * 0.27 if c.vert else 120 * u)
+    e = c.uid("pl")
+    ca, cb = _cor_time(d.get("cor_a"), CORES["azul"]), _cor_time(d.get("cor_b"), CORES["amarelo"])
+    lado = []
+    for k, (nome, cor_, gols, cx) in enumerate([(ta, ca, ga, x0 + bw * 0.27), (tb, cb, gb, x0 + bw * 0.73)]):
+        fs = fit(nome, bw * 0.40, (96 if c.vert else 84) * u, k=0.5, minimo=40 * u)
+        en, ej = f"{e}n{k}", f"{e}j{k}"
+        lado.append(f'<div id="{en}" style="position:absolute;left:{cx - bw * 0.22:.0f}px;top:{y0 + 40 * u:.0f}px;width:{bw * 0.44:.0f}px;text-align:center">'
+                    f'<div style="display:inline-block;padding:{4*u:.0f}px {22*u:.0f}px;background:{cor_};color:{TINTA if _claro(cor_) else PAPEL};'
+                    f'border:{5*u:.0f}px solid {PAPEL};font-family:\'{FT}\';font-weight:700;font-size:{fs:.0f}px;line-height:1.1;white-space:nowrap">{esc(nome, True)}</div></div>')
+        c.js.append(f'tl.fromTo("#{en}", {{ opacity: 0, y: -30 }}, {{ opacity: 1, y: 0, duration: 0.4, ease: "power3.out" }}, {t0 + 0.25 + 0.15 * k:.2f});')
+        # janela do digito: fita 0..gols que rola ate o resultado (so transform)
+        dh = 250 * u
+        fita = "".join(f"<span style='display:block;height:{dh:.0f}px'>{n}</span>" for n in range(gols + 1))
+        lado.append(f'<div style="position:absolute;left:{cx - 105 * u:.0f}px;top:{y0 + bh - dh - 70 * u:.0f}px;width:{210 * u:.0f}px;height:{dh:.0f}px;overflow:hidden;'
+                    f'background:{PAPEL};border:{6*u:.0f}px solid {CORES["rosa"]};font-family:\'{FT}\';font-weight:700;font-size:{dh * 0.9:.0f}px;line-height:{dh:.0f}px;'
+                    f'text-align:center;color:{TINTA}"><div id="{ej}">{fita}</div></div>')
+        if gols:  # o resultado aparece cedo (no maximo no gatilho) e fica na tela o resto da cena
+            dur_ = min(0.45 * gols, max(0.5, c.d * 0.35))
+            ini = max(t0 + 0.7, min(tg, c.d * 0.35) - dur_)
+            c.js.append(f'tl.fromTo("#{ej}", {{ y: 0 }}, {{ y: {-dh * gols:.0f}, duration: {dur_:.2f}, ease: "steps({gols})" }}, {ini:.2f});')
+    c.front.append(f'<div id="{e}" style="position:absolute;left:{x0:.0f}px;top:{y0:.0f}px;width:{bw:.0f}px;height:{bh:.0f}px;background:{TINTA};'
+                   f'outline:{8*u:.0f}px solid {CORES["rosa"]};outline-offset:-{24*u:.0f}px;box-shadow:0 {24*u:.0f}px {60*u:.0f}px rgba(0,0,0,0.35)"></div>')
+    c.front.append(f'<div style="position:absolute;left:{W / 2 - 30 * u:.0f}px;top:{y0 + bh - 70 * u - 170 * u:.0f}px;width:{60*u:.0f}px;text-align:center;'
+                   f'font-family:\'{FT}\';font-weight:700;font-size:{110*u:.0f}px;color:{PAPEL}">X</div>')
+    c.front.extend(lado)
+    c.anim(e, t0, "{ opacity: 0, scale: 0.85 }", '{ opacity: 1, scale: 1, duration: 0.5, ease: "back.out(1.5)" }')
+    # gols: lista embaixo do placar, cada um entra no seu gatilho (ou em sequencia)
+    gols = [x for x in (d.get("gols") or []) if isinstance(x, dict) and x.get("autor")][:4]
+    yl = y0 + bh + 40 * u
+    hl = (88 if c.vert else 62) * u
+    g0 = max(t0 + 0.9, min(tg, c.d * 0.35) - 0.3)
+    tempos = c.seq(len(gols), ini=g0, fim=min(c.d - 0.8, g0 + 0.55 * len(gols))) if gols else []
+    for k, (gl, tt) in enumerate(zip(gols, tempos)):
+        tt = c.T(gl.get("gatilho"), tt) if gl.get("gatilho") else tt
+        eg = c.uid("gl")
+        a = str(gl.get("lado") or "a").lower().startswith("a")
+        txt = (str(gl.get("min") or "").strip() + "  " + str(gl["autor"]).strip()).strip()
+        fs = fit(txt, bw * 0.46, (54 if c.vert else 40) * u, k=0.5, minimo=26 * u)
+        cx = x0 + (bw * 0.03 if a else bw * 0.53)
+        if c.vert:
+            yk = yl + k * hl
+        else:
+            yk = yl + (k // 2) * hl
+            cx = x0 + (bw * 0.03 if k % 2 == 0 else bw * 0.53)
+        c.front.append(f'<div id="{eg}" style="position:absolute;left:{cx:.0f}px;top:{yk:.0f}px;width:{bw * 0.44:.0f}px;text-align:{"left" if a else "right"};'
+                       f'font-family:\'{FL}\';font-weight:700;font-size:{fs:.0f}px;line-height:1.3;color:{TEXTO};white-space:nowrap">'
+                       f'<span style="display:inline-block;width:{0.7*fs:.0f}px;height:{0.7*fs:.0f}px;border-radius:50%;background:{ca if a else cb};'
+                       f'border:{4*u:.0f}px solid {TINTA};margin:0 {14*u:.0f}px;vertical-align:-0.05em"></span>{esc(txt, True)}</div>')
+        c.anim(eg, tt, "{ opacity: 0, x: " + ("-60" if a else "60") + " }", '{ opacity: 1, x: 0, duration: 0.4, ease: "power3.out" }')
+    if not gols:
+        c.legenda(d.get("legenda"), max(tg + 0.6, c.T(d.get("gatilho_legenda"), tg + 1.0)))
+
+
 TIPOS = {"mapa": t_mapa, "mundo": t_mundo, "silhueta": t_silhueta, "comparar": t_comparar, "bandeiras": t_bandeiras,
          "numero": t_numero, "linha_do_tempo": t_linha, "titulo": t_titulo, "citacao": t_citacao, "espaco": t_espaco,
          "icones": t_icones, "grafico": t_grafico, "versus": t_versus,
          "tokens": t_tokens, "fluxo": t_fluxo, "rede": t_rede, "morph": t_morph, "chat": t_chat,
-         "foto": t_foto, "documento": t_documento, "jornal": t_jornal}
-ALIAS = {"linha": "linha_do_tempo", "bandeira": "bandeiras", "comparacao": "comparar", "mapa_mundi": "mundo", "frase": "citacao", "space": "espaco", "orbita": "espaco", "icone": "icones", "processo": "icones", "etapas": "icones", "barras": "grafico", "vs": "versus", "comparar_coisas": "versus", "photo": "foto", "imagem": "foto", "document": "documento", "newspaper": "jornal", "manchete": "jornal"}
+         "foto": t_foto, "documento": t_documento, "jornal": t_jornal, "placar": t_placar}
+ALIAS = {"linha": "linha_do_tempo", "bandeira": "bandeiras", "comparacao": "comparar", "mapa_mundi": "mundo", "frase": "citacao", "space": "espaco", "orbita": "espaco", "icone": "icones", "processo": "icones", "etapas": "icones", "barras": "grafico", "vs": "versus", "comparar_coisas": "versus", "photo": "foto", "imagem": "foto", "document": "documento", "newspaper": "jornal", "manchete": "jornal", "placares": "placar", "resultado": "placar", "score": "placar"}
 
 
 def palavras_fortes(narr, n=5):
@@ -2192,7 +2303,7 @@ def capitulo_html(pid, n, titulo, W, H):
 def transicoes_html(cortes, total, W, H):
     """painel que varre a tela na troca de cena (no lugar do corte seco). Cobre o corte por ~0,15 s; a direcao alterna."""
     u = min(W, H) / 1080
-    faixa, corpo = CORES["amarelo"], OC2 if MARCA != "bvamr" else CORES["azul"]
+    faixa, corpo = CORES["amarelo"], (CORES["azul"] if CLARO else OC2)
     els, js = [], []
     for k, t in enumerate(cortes):
         e = f"tr{k}"
@@ -2256,7 +2367,7 @@ def montar_projeto(pasta, cenas, duracoes, capitulos=None, W=1920, H=1080, audio
     PASTA[0] = pasta
     try:
         import imagens
-        imagens.preparar(cenas, pasta, LG, ESTILO_IA, vertical=H > W)
+        imagens.preparar(cenas, pasta, LG, ESTILO_IA, vertical=H > W, jornal_foto=MARCA == "futebol")
     except Exception as e:  # noqa: BLE001
         print("imagens: preparo falhou:", e, flush=True)
     t, hosts, audios, marcas, tipos, cam, assets = 0.0, [], [], [], [], None, set()

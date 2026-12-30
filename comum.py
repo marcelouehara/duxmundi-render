@@ -14,7 +14,9 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 HF = ["npx", "-y", "hyperframes@0.10.41"]
 MARCA = os.environ.get("MARCA", "duxmundi")
 # voz PT: narrador do Dux Mundi; no BVAMR e a voz do Marcelo (secret FISH_VOICE do bvamr-render, a mesma dos Shorts)
-VOZ_PT = (os.environ.get("FISH_VOICE") if MARCA == "bvamr" else None) or "0ba1afd27db44eb2b4cb27fd331b93aa"
+VOZ_PT = ((os.environ.get("FISH_VOICE") if MARCA == "bvamr" else None)
+          or ("652044da707645c29bc048a60776b0fd" if MARCA == "futebol" else None)  # Futebol Raiz: "Locutor Classico"
+          or "0ba1afd27db44eb2b4cb27fd331b93aa")
 IDIOMA = "en" if MARCA == "dustlight" else "pt-BR"
 VOZ_EN = os.environ.get("VOZ_EN", "")  # voz inglesa da faixa dublada (definida no longo.yml)
 for k, v in {"HYPERFRAMES_NO_TELEMETRY": "1", "DO_NOT_TRACK": "1", "HYPERFRAMES_NO_UPDATE_CHECK": "1"}.items():

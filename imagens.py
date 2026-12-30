@@ -26,9 +26,10 @@ UA = {"User-Agent": "DuxRender/1.0 (https://github.com/marcelouehara/duxmundi-re
 TIPOS_IMG = ("foto", "documento", "jornal")
 LIVRE = re.compile(r"public domain|^pd\b|cc0|cc[ -]by(?![ -]?(nc|nd))(-sa)?|cc-by(-sa)?-\d|attribution", re.I)
 NAO = re.compile(r"\b(nc|nd|non-?free|fair use|copyright)", re.I)
-RUIM = re.compile(r"logo|icon|flag|bandeira|coat[ _]of|brasão|map|mapa|locator|location|signature|assinatura|symbol|"
+RUIM = re.compile(r"logo|icon|flag|bandeira|coat[ _]of|brasão|escudo|crest|badge|distintivo|map|mapa|locator|location|signature|assinatura|symbol|"
                   r"diagram|chart|graph|seal|emblem|button|commons-|wiki|question_book|edit-clear|ambox|padlock", re.I)
 _ultimo = [0.0]
+ERA = os.environ.get("MARCA") == "futebol"  # Futebol Raiz: busca com ano = foto daquela epoca
 
 
 def _get(url, tent=4):
@@ -96,11 +97,16 @@ class Banco:
             s._art = []
             for t in s.fontes:
                 try:
+                    wiki = "en"
+                    m = re.match(r"https?://([a-z\-]+)\.(?:m\.)?wikipedia\.org/wiki/(.+)", str(t))
+                    if m:  # URL de qualquer wikipedia (o Short do Futebol Raiz usa a pt)
+                        wiki, t = m.group(1), urllib.parse.unquote(m.group(2)).replace("_", " ")
                     q = urllib.parse.urlencode({"action": "query", "format": "json", "titles": t, "prop": "images",
                                                 "imlimit": 80, "redirects": 1})
-                    pg = list(_json("https://en.wikipedia.org/w/api.php?" + q)["query"]["pages"].values())[0]
+                    pg = list(_json(f"https://{wiki}.wikipedia.org/w/api.php?" + q)["query"]["pages"].values())[0]
                     nomes = [i["title"] for i in pg.get("images", []) if i["title"].lower().endswith((".jpg", ".jpeg", ".png"))]
-                    s._art += _info(nomes[:60])
+                    nomes = ["File:" + n.split(":", 1)[1] for n in nomes]  # "Ficheiro:"/"Arquivo:" da pt -> nome no Commons
+                    s._art += [dict(x, artigo=True) for x in _info(nomes[:60])]
                 except Exception as e:  # noqa: BLE001
                     print("imagens: artigo", t, "falhou:", e, flush=True)
             print(f"imagens: {len(s._art)} fotos livres nos artigos", flush=True)
@@ -126,9 +132,14 @@ class Banco:
     def escolher(s, cands, busca, minimo):
         alvo = _palavras(busca)
         melhor, nota = None, minimo - 0.01
+        ano = re.search(r"\b(18[5-9]\d|19\d\d)\b", busca or "")
         for c in cands:
             if c["url"] in s.usadas:
                 continue
+            if ano and ERA:  # foto de pessoa/jogo de epoca: precisa trazer um ano perto do da busca
+                anos = [int(a) for a in re.findall(r"\b(18[5-9]\d|19\d\d|20[0-2]\d)\b", c["texto"])]
+                if not anos or min(abs(a - int(ano.group(1))) for a in anos) > 8:
+                    continue
             n = len(alvo & _palavras(c["texto"])) + (0.3 if c["w"] >= c["h"] else 0)
             if n > nota:
                 melhor, nota = c, n
@@ -155,7 +166,7 @@ class Banco:
                 print("imagens: download falhou", c["url"][:80], e, flush=True)
                 continue
             s.usadas.add(c["url"])
-            autor = c["autor"] if c["autor"] and len(c["autor"]) < 50 else ""
+            autor = c["autor"] if c["autor"] and len(c["autor"]) < 50 and not re.search(r"unknown|desconhecido|anonymous", c["autor"], re.I) else ""
             pre = "Photo" if s.lg == "en" else "Foto"
             lic = "public domain" if c["lic"] == "Public domain" else c["lic"]
             if s.lg != "en" and lic == "public domain":
@@ -191,13 +202,14 @@ class Banco:
         return False
 
 
-def preparar(cenas, pasta, lg, estilo, vertical=False, fontes=None):
+def preparar(cenas, pasta, lg, estilo, vertical=False, fontes=None, jornal_foto=False):
     """baixa/gera as imagens das cenas de imagem e grava em spec["_img"] / spec["_credito"]."""
     if not any(isinstance(c.get("cena"), dict) and str(c["cena"].get("tipo", "")).lower() in TIPOS_IMG for c in cenas):
         return
     if fontes is None:
         try:
-            fontes = json.loads(os.environ.get("JOB") or "{}").get("fontes") or []
+            j = json.loads(os.environ.get("JOB") or "{}")
+            fontes = j.get("fontes") or [x for x in [j.get("fonte"), j.get("source_url")] if x]
         except ValueError:
             fontes = []
     os.makedirs(f"{pasta}/assets/img", exist_ok=True)
@@ -213,7 +225,9 @@ def preparar(cenas, pasta, lg, estilo, vertical=False, fontes=None):
         rel = f"assets/img/c{i}.jpg"
         dest = f"{pasta}/{rel}"
         try:
-            if tipo == "jornal":
+            if tipo == "jornal" and jornal_foto and (cred := b.foto(spec.get("busca"), dest)):
+                spec["_img"], spec["_credito"] = rel, cred
+            elif tipo == "jornal":
                 if b.desenho(spec.get("desenho") or spec.get("busca"), dest, estilo, max_ia=max_ia):
                     spec["_img"] = rel
                 elif (cred := b.foto(spec.get("busca"), dest)):
