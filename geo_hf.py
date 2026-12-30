@@ -267,6 +267,7 @@ class Cena:
         s.topo = []  # legenda dos Shorts: fora da camera, sempre parada no lugar
         s.cam_in, s.cam_out = cam, cam  # viewBox de entrada/saida (para o voo continuo)
         s.assets = assets if assets is not None else set()
+        s.pasta = PASTA[0]
 
     def T(s, gat, default):
         t = default
@@ -1963,16 +1964,183 @@ def transicoes_tec(cortes, W, H):
 </template>
 """
 
+
+# ---------------- cenas com imagem (30/12/2026): foto real, documento real, jornal com desenho ----------------
+ESTILO_IA = {"dustlight": "vintage storybook illustration in sepia, black ink and warm gold tones on aged paper",
+             "duxmundi": "flat illustration in wine red, soft pink and cream colors",
+             "tec": "flat tech illustration in navy blue, cyan and white",
+             "bvamr": "childlike notebook doodle with bright crayon colors on white paper"}.get(MARCA, "flat illustration")
+JORNAL = {"dustlight": ("THE DUSTLIGHT GAZETTE", "Illustration"), "duxmundi": ("GAZETA DUX MUNDI", "Ilustração"),
+          "tec": ("DUX TECH NEWS", "Ilustração"), "bvamr": ("JORNAL DO MUNDO REAL", "Ilustração")}.get(MARCA, ("GAZETA", "Ilustração"))
+
+
+def tam_img(path):
+    """(w, h) de um JPEG/PNG sem PIL."""
+    try:
+        b = open(path, "rb").read(200000)
+        if b[:8] == b"\x89PNG\r\n\x1a\n":
+            return int.from_bytes(b[16:20], "big"), int.from_bytes(b[20:24], "big")
+        k = 2
+        while k < len(b) - 9:
+            if b[k] != 0xFF:
+                k += 1
+                continue
+            m = b[k + 1]
+            if m in (0xC0, 0xC1, 0xC2):
+                return int.from_bytes(b[k + 7:k + 9], "big"), int.from_bytes(b[k + 5:k + 7], "big")
+            k += 2 + int.from_bytes(b[k + 2:k + 4], "big")
+    except OSError:
+        pass
+    return 1600, 1000
+
+
+def _img_spec(c, d):
+    rel = d.get("_img")
+    if not rel or not os.path.exists(os.path.join(c.pasta or "", rel)):
+        raise ValueError("sem imagem")
+    w, h = tam_img(os.path.join(c.pasta, rel))
+    return rel, w / max(h, 1)
+
+
+def _chave(c, txt, t, x, y, maxw):
+    if not txt:
+        return
+    u = c.u
+    e = c.uid("ch")
+    fs = fit(txt, maxw, 76 * u, k=0.62, minimo=40 * u)
+    c.front.append(f'<div id="{e}" style="position:absolute;left:{x:.0f}px;top:{y:.0f}px;max-width:{maxw:.0f}px;padding:{6*u:.0f}px {24*u:.0f}px;'
+                   f'background:{OC}e6;font-family:\'{FT}\';font-weight:900;font-size:{fs:.0f}px;line-height:1.05;letter-spacing:0.02em;'
+                   f'color:{TEXTO};border-left:{10*u:.0f}px solid {CORES["amarelo"]}">{esc(txt, True)}</div>')
+    c.anim(e, t, "{ opacity: 0, x: -80 }", '{ opacity: 1, x: 0, duration: 0.45, ease: "power3.out" }')
+
+
+def _credito(c, txt):
+    if not txt:
+        return
+    u = c.u
+    y = c.H * 0.875 if c.vert else c.H - 58 * u
+    c.front.append(f'<div style="position:absolute;left:0;top:{y:.0f}px;width:{c.W}px;text-align:center;font-family:\'{FL}\';'
+                   f'font-size:{19*u:.0f}px;color:{FRACO};letter-spacing:0.04em" data-layout-allow-overlap>{esc(txt)}</div>')
+
+
+def t_foto(c, d):
+    rel, ar = _img_spec(c, d)
+    u, W, H = c.u, c.W, c.H
+    lado = 1 if sum(map(ord, c.p)) % 2 else -1
+    if c.vert:
+        bw = W - 140 * u
+        bh = min(bw / max(ar, 0.6), H * 0.42)
+        x, y = (W - bw) / 2, H * 0.30
+    elif ar < 0.95:  # retrato: moldura alta de um lado, frase do outro
+        bh = H - 260 * u
+        bw = bh * max(ar, 0.62)
+        x, y = (W / 2 + 80 * u) if lado > 0 else (W / 2 - 80 * u - bw), 110 * u
+    else:
+        bw = min(1240 * u, (H - 300 * u) * ar)
+        bh = bw / ar
+        x, y = (W - bw) / 2 + lado * 60 * u, (H - bh) / 2 - 30 * u
+    e, im = c.uid("fo"), c.uid("im")
+    pad = 16 * u
+    papel = "#fbf3e2" if MARCA != "tec" else "#e8f1ff"
+    c.back.append(f'<div id="{e}" style="position:absolute;left:{x - pad:.0f}px;top:{y - pad:.0f}px;width:{bw + 2*pad:.0f}px;height:{bh + 2*pad:.0f}px;'
+                  f'background:{papel};padding:{pad:.0f}px;box-shadow:0 {30*u:.0f}px {80*u:.0f}px rgba(0,0,0,0.65)">'
+                  f'<div style="width:100%;height:100%;overflow:hidden"><img id="{im}" src="{rel}" style="width:100%;height:100%;object-fit:cover;'
+                  f'{"filter:sepia(0.35) contrast(1.05);" if MARCA == "dustlight" else ""}"></div></div>')
+    rot = lado * (2.5 + (sum(map(ord, c.p)) % 3))
+    c.js.append(f'tl.fromTo("#{e}", {{ y: {H*0.9:.0f}, rotation: {-rot*3:.1f}, opacity: 1 }}, {{ y: 0, rotation: {rot*0.4:.1f}, duration: 0.85, ease: "power3.out" }}, 0.05);')
+    c.js.append(f'tl.to("#{e}", {{ rotation: {-rot*0.3:.1f}, duration: {max(1.0, c.d - 0.9):.2f}, ease: "none" }}, 0.9);')
+    c.js.append(f'tl.fromTo("#{im}", {{ scale: 1.04, xPercent: 0 }}, {{ scale: 1.2, xPercent: {-lado * 3}, yPercent: -2, duration: {c.d:.2f}, ease: "none" }}, 0);')
+    if c.vert:
+        _chave(c, d.get("chave"), c.T(d.get("gatilho"), 1.0), 70 * u, y + bh + 70 * u, W - 140 * u)
+    elif ar < 0.95:
+        cx = 150 * u if lado > 0 else W / 2 + 80 * u
+        _chave(c, d.get("chave"), c.T(d.get("gatilho"), 1.0), cx, H / 2 - 60 * u, W / 2 - 260 * u)
+    else:
+        _chave(c, d.get("chave"), c.T(d.get("gatilho"), 1.0), 110 * u, H - 230 * u, W - 400 * u)
+    _credito(c, d.get("_credito"))
+
+
+def t_documento(c, d):
+    """documento/recorte real: entra como papel na mesa e a camera desce lendo de cima a baixo."""
+    rel, ar = _img_spec(c, d)
+    u, W, H = c.u, c.W, c.H
+    bw = min(W - 160 * u, H * 0.48 * ar) if c.vert else min(980 * u, W * 0.55)
+    bh = bw / ar
+    x = (W - bw) / 2
+    y0 = (H * 0.29) if c.vert else 90 * u
+    vis = (H * 0.5) if c.vert else H - 180 * u  # altura visivel
+    if c.vert:
+        vis = bh  # no Short o documento inteiro cabe: nao sobe por cima da legenda
+    desce = max(0.0, bh - vis)
+    e = c.uid("doc")
+    c.back.append(f'<div id="{e}" style="position:absolute;left:{x:.0f}px;top:{y0:.0f}px;width:{bw:.0f}px;height:{bh:.0f}px;'
+                  f'box-shadow:0 {30*u:.0f}px {90*u:.0f}px rgba(0,0,0,0.7)"><img src="{rel}" style="width:100%;height:100%;display:block">'
+                  f'<div style="position:absolute;left:{bw*0.12:.0f}px;top:{-18*u:.0f}px;width:{150*u:.0f}px;height:{40*u:.0f}px;background:rgba(255,240,200,0.55);transform:rotate(-4deg)"></div>'
+                  f'<div style="position:absolute;right:{bw*0.12:.0f}px;top:{-14*u:.0f}px;width:{150*u:.0f}px;height:{40*u:.0f}px;background:rgba(255,240,200,0.55);transform:rotate(5deg)"></div></div>')
+    c.js.append(f'tl.fromTo("#{e}", {{ y: {H*0.6:.0f}, rotation: -6, scale: 0.9 }}, {{ y: 0, rotation: -1.2, scale: 1, duration: 0.8, ease: "power3.out" }}, 0.05);')
+    if desce > 0:
+        c.js.append(f'tl.to("#{e}", {{ y: {-desce:.0f}, rotation: 0.8, duration: {max(1.0, c.d - 1.6):.2f}, ease: "sine.inOut" }}, 1.0);')
+    else:
+        c.js.append(f'tl.to("#{e}", {{ scale: 1.08, rotation: 0.8, duration: {max(1.0, c.d - 1.0):.2f}, ease: "none" }}, 0.9);')
+    if c.vert:
+        _chave(c, d.get("chave"), c.T(d.get("gatilho"), 1.2), 70 * u, H * 0.80, W - 140 * u)
+    else:
+        _chave(c, d.get("chave"), c.T(d.get("gatilho"), 1.2), 90 * u, H - 230 * u, x - 130 * u if x > 500 * u else W - 400 * u)
+    _credito(c, d.get("_credito"))
+
+
+def t_jornal(c, d):
+    """pagina de jornal: manchete em texto de verdade + desenho (IA, sem rosto) ou foto livre."""
+    rel, ar = _img_spec(c, d)
+    manchete = d.get("manchete") or d.get("titulo")
+    if not manchete:
+        raise ValueError("jornal sem manchete")
+    u, W, H = c.u, c.W, c.H
+    pw = (W - 100 * u) if c.vert else 1180 * u
+    ph = (H * 0.56) if c.vert else H - 120 * u
+    x, y = (W - pw) / 2, (H * 0.28) if c.vert else 60 * u
+    pad = 44 * u
+    iw = pw - 2 * pad
+    fh = min(iw / ar, ph * (0.42 if c.vert else 0.46))
+    nome, selo = JORNAL
+    data = d.get("data") or ""
+    fsm = fit(manchete, iw * 1.0, 74 * u, k=0.56, minimo=40 * u)
+    e, im = c.uid("jn"), c.uid("ji")
+    linhas = "".join(f'<i style="display:block;height:{9*u:.0f}px;margin:{10*u:.0f}px 0;background:#8b8170;border-radius:2px;width:{w}%"></i>'
+                     for w in (100, 96, 100, 82, 100, 90))
+    cols = "".join(f"<div>{linhas}</div>" for _ in range(2 if c.vert else 3))
+    sub = d.get("subtitulo") or ""
+    c.back.append(f'<div id="{e}" style="position:absolute;left:{x:.0f}px;top:{y:.0f}px;width:{pw:.0f}px;height:{ph:.0f}px;background:#efe6cf;color:#1d1912;'
+                  f'padding:{pad*0.8:.0f}px {pad:.0f}px;box-shadow:0 {40*u:.0f}px {90*u:.0f}px rgba(0,0,0,0.75);overflow:hidden">'
+                  f'<div style="font-family:\'Playfair Display\';font-weight:900;font-size:{56*u:.0f}px;text-align:center;letter-spacing:0.06em;border-bottom:{4*u:.0f}px double #1d1912;padding-bottom:{6*u:.0f}px">{esc(nome)}</div>'
+                  f'<div style="display:flex;justify-content:space-between;font-family:\'EB Garamond\';font-size:{19*u:.0f}px;border-bottom:1px solid #1d1912;padding:{5*u:.0f}px 0;margin-bottom:{14*u:.0f}px">'
+                  f'<span>Nº {100 + sum(map(ord, c.p)) % 800}</span><span>{esc(data, True)}</span><span>{"Edição extra" if LG == "pt" else "Extra edition"}</span></div>'
+                  f'<div style="font-family:\'Playfair Display\';font-weight:900;font-size:{fsm:.0f}px;line-height:1.02;text-align:center;text-transform:uppercase;margin-bottom:{14*u:.0f}px">{esc(manchete)}</div>'
+                  f'<div style="width:100%;height:{fh:.0f}px;overflow:hidden;border:1px solid #1d1912"><img id="{im}" src="{rel}" style="width:100%;height:100%;object-fit:cover"></div>'
+                  f'<div style="font-family:\'EB Garamond\';font-style:italic;font-size:{21*u:.0f}px;margin:{8*u:.0f}px 0 {6*u:.0f}px">{esc(sub)}</div>'
+                  f'<div style="display:grid;grid-template-columns:repeat({2 if c.vert else 3},1fr);gap:{26*u:.0f}px">{cols}</div>'
+                  f'<div style="position:absolute;right:{18*u:.0f}px;bottom:{10*u:.0f}px;font-family:\'EB Garamond\';font-size:{15*u:.0f}px;color:#6b6254">'
+                  f'{esc(selo if not d.get("_credito") else d["_credito"])}</div></div>')
+    lado = 1 if sum(map(ord, c.p)) % 2 else -1
+    c.js.append(f'tl.fromTo("#{e}", {{ scale: 2.4, rotation: {lado * 14}, opacity: 0 }}, {{ scale: 1, rotation: {-lado * 1.5}, opacity: 1, duration: 0.8, ease: "power4.out" }}, 0.05);')
+    zoom = 1.05 if c.vert else 1.3
+    c.js.append(f'tl.to("#{e}", {{ scale: {zoom}, y: {(ph * 0.12 if not c.vert else 0):.0f}, rotation: {lado * 0.8}, duration: {max(1.0, c.d - 1.4):.2f}, ease: "sine.inOut" }}, 1.1);')
+    c.js.append(f'tl.fromTo("#{im}", {{ scale: 1 }}, {{ scale: 1.12, duration: {c.d:.2f}, ease: "none" }}, 0);')
+
 TIPOS = {"mapa": t_mapa, "mundo": t_mundo, "silhueta": t_silhueta, "comparar": t_comparar, "bandeiras": t_bandeiras,
          "numero": t_numero, "linha_do_tempo": t_linha, "titulo": t_titulo, "citacao": t_citacao, "espaco": t_espaco,
          "icones": t_icones, "grafico": t_grafico, "versus": t_versus,
-         "tokens": t_tokens, "fluxo": t_fluxo, "rede": t_rede, "morph": t_morph, "chat": t_chat}
-ALIAS = {"linha": "linha_do_tempo", "bandeira": "bandeiras", "comparacao": "comparar", "mapa_mundi": "mundo", "frase": "citacao", "space": "espaco", "orbita": "espaco", "icone": "icones", "processo": "icones", "etapas": "icones", "barras": "grafico", "vs": "versus", "comparar_coisas": "versus"}
+         "tokens": t_tokens, "fluxo": t_fluxo, "rede": t_rede, "morph": t_morph, "chat": t_chat,
+         "foto": t_foto, "documento": t_documento, "jornal": t_jornal}
+ALIAS = {"linha": "linha_do_tempo", "bandeira": "bandeiras", "comparacao": "comparar", "mapa_mundi": "mundo", "frase": "citacao", "space": "espaco", "orbita": "espaco", "icone": "icones", "processo": "icones", "etapas": "icones", "barras": "grafico", "vs": "versus", "comparar_coisas": "versus", "photo": "foto", "imagem": "foto", "document": "documento", "newspaper": "jornal", "manchete": "jornal"}
 
 
 def palavras_fortes(narr, n=5):
     ws = [w for w in re.findall(r"[\wÀ-ú]+", narr or "") if len(w) > 3]
     return " ".join(ws[:n]) or "..."
+
+
+PASTA = [None]
 
 
 def montar_cena(pid, d_cena, narr, vd, W, H, cam, assets, legenda=False):
@@ -2085,6 +2253,12 @@ def montar_projeto(pasta, cenas, duracoes, capitulos=None, W=1920, H=1080, audio
     Devolve (total, marcas de capitulo, tipos)."""
     capitulos = capitulos or {}
     os.makedirs(f"{pasta}/compositions", exist_ok=True)
+    PASTA[0] = pasta
+    try:
+        import imagens
+        imagens.preparar(cenas, pasta, LG, ESTILO_IA, vertical=H > W)
+    except Exception as e:  # noqa: BLE001
+        print("imagens: preparo falhou:", e, flush=True)
     t, hosts, audios, marcas, tipos, cam, assets = 0.0, [], [], [], [], None, set()
     cortes = []
     for i, (c, vd) in enumerate(zip(cenas, duracoes)):
