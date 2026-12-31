@@ -1017,7 +1017,7 @@ def t_titulo(c, d):
                            f'stroke-width="{11 * u:.1f}" stroke-linecap="round"><path d="{rabisco_linha(W / 2 - larg / 2, W / 2 + larg / 2, y + fs * 1.08, _semente(es), 8 * u)}"/></g></svg>')
             c.desenhar(es, ti + dur + 0.05, 0.55)
             continue
-        c.front.append(f'<div id="{e}" style="position:absolute;left:{120*u:.0f}px;top:{y:.0f}px;width:{W - 240*u:.0f}px;text-align:center;font-family:\'{FT}\';font-weight:900;font-size:{fs:.0f}px;line-height:1.05;color:{col}">{esc(txt)}</div>')
+        c.front.append(f'<div id="{e}" style="position:absolute;left:{120*u:.0f}px;top:{y:.0f}px;width:{W - 240*u:.0f}px;text-align:center;font-family:\'{FT}\';font-weight:900;font-size:{fs:.0f}px;line-height:1.05;color:{col}">{esc(txt, MARCA == "futebol")}</div>')
         c.anim(e, ti, "{ opacity: 0, y: 50 }")
 
 
