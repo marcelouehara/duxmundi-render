@@ -180,8 +180,10 @@ class Banco:
         conta, tok = os.environ.get("CLOUDFLARE_ACCOUNT_ID"), os.environ.get("CLOUDFLARE_API_TOKEN")
         if not prompt or not conta or not tok or s.n_ia >= max_ia:
             return False
-        full = (f"{prompt}. {estilo}. Simple flat cartoon drawing, thick clean outlines, few shapes, no human faces "
-                "(people only as tiny distant silhouettes or seen from behind), no text, no letters, no logos")
+        obj = len(str(prompt).split()) <= 5  # busca curta = um objeto: desenha so ele, centralizado, sem cenario
+        full = ((f"A single {prompt}, centered, isolated on a plain white background, nothing else in the scene. " if obj else f"{prompt}. ")
+                + f"{estilo}. Simple flat cartoon drawing, thick clean outlines, few shapes, no human faces "
+                "(people only as tiny distant silhouettes or seen from behind), no faces on objects, animals or the sun, no text, no letters, no logos")
         url = f"https://api.cloudflare.com/client/v4/accounts/{conta}/ai/run/@cf/black-forest-labs/flux-2-klein-4b"
         for k in range(3):
             try:
