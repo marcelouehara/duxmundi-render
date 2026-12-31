@@ -411,6 +411,7 @@ def montar(pasta, falas, duracoes, W=1920, H=1080, audio_pat="assets/audio/f{i:0
         for b, dd in zip(bs, dividir(f.get("narration", ""), bs, vd)):
             plano.append((i, b, dd))
     caderno.USADOS.clear()
+    caderno.GRANDES.clear()
     try:  # desenhos dos layouts de montagem (caderno.py): traco simples, cor chapada, objeto sozinho no branco
         import imagens
         from concurrent.futures import ThreadPoolExecutor

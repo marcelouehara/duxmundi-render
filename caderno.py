@@ -15,7 +15,8 @@ import geo_hf as g
 TINTA, PAPEL = "#1b1b1b", "#fffdf7"
 ESC = "#1b1b1b"
 COR = {"amarelo": "#ffb703", "azul": "#2b6cd4", "vermelho": "#e63946", "verde": "#2a9d5c", "laranja": "#f4842d", "rosa": "#ff8fab"}
-USADOS = collections.Counter()  # icones ja usados no video (ritmo.montar zera); evita repetir
+USADOS = collections.Counter()  # icones ja usados nos cantos (ritmo.montar zera); evita repetir
+GRANDES = set()  # icones ja usados grandes no video
 TAGS = [("amarelo", TINTA), ("azul", "#fff"), ("vermelho", "#fff"), ("verde", "#fff"), ("laranja", TINTA)]
 
 
@@ -91,31 +92,39 @@ def n_linhas(txt, w, fs, k=0.76):
             cur = add
     return linhas
 
-def _tem(d):
-    """a cena tem objeto grande: desenho de IA ou, sem ele, um icone valido para desenhar grande."""
-    if d.get("_img"):
-        return True
+def _na_fala(narr, db):
+    """icones cujo nome aparece como PALAVRA inteira na fala."""
+    pal = set(g.norm(narr).replace(",", " ").replace(".", " ").replace("?", " ").split())
+    return [k for k in db if len(k) > 3 and all(p in pal for p in k.split("_"))]
+
+
+def _icone_grande(d, narr):
+    """icone para desenhar grande quando falta o desenho de IA (sem repetir no video), ou None."""
+    if not d.get("desenho"):
+        return None
     db = g.icones_db()
-    return bool(d.get("desenho")) and any(isinstance(i, str) and g.norm(i).replace(" ", "_") in db for i in (d.get("icones") or []))
+    ics = [g.norm(str(i)).replace(" ", "_") for i in (d.get("icones") or []) if isinstance(i, str)]
+    livres = [i for i in ics if i in db and i not in GRANDES] or [k for k in _na_fala(narr, db) if k not in GRANDES]
+    return livres[0] if livres else None
+
+
+def _tem(d, narr=""):
+    """a cena tem objeto grande: desenho de IA ou um icone livre para desenhar grande."""
+    return bool(d.get("_img")) or bool(_icone_grande(d, narr))
 
 
 def objeto(c, spec, x, y, w, t, rot=None):
     """desenho do beat (fundo branco some no caderno com multiply), com sombra; entra pulando e fica flutuando."""
     img = spec.get("_img")
     if not img:  # sem desenho de IA (cota): icone vetorial grande no lugar, a tela nunca fica vazia
-        db = g.icones_db()
+        grande = _icone_grande(spec, c.narr)
+        if not grande:
+            return False
         ics = [g.norm(str(i)).replace(" ", "_") for i in (spec.get("icones") or []) if isinstance(i, str)]
-        ics = [i for i in ics if i in db]
-        if not ics or not spec.get("desenho"):
-            return False
-        livres = [i for i in ics if USADOS[i] == 0] or [k for k in db if len(k) > 3 and k.replace("_", " ") in g.norm(c.narr) and USADOS[k] == 0]
-        if not livres:
-            return False
-        grande = livres[0]
-        USADOS[grande] += 3  # icone grande nao volta nem como grande nem no canto
+        GRANDES.add(grande)
+        USADOS[grande] += 2  # e nao aparece mais no canto
         spec["_icone_grande"] = grande
         spec["icones"] = [i for i in ics if i != grande]
-        ics = [grande]
         adesivo(c, ics[0], x + w / 2, y + w / 2, t, s=w * 0.78, escuro=bool(spec.get("escuro")), sw=1.7)
         spec.setdefault("_ocupa", []).extend(k for k, (cx_, cy_) in CANTOS.items()
                                              if abs(cx_ - (x + w / 2)) < w * 0.39 + 85 and abs(cy_ - (y + w / 2)) < w * 0.39 + 85)
@@ -195,7 +204,7 @@ def l_objeto_texto(c, d):
     tx = _escuro(c, d)
     W, H = c.W, c.H
     lado = d.get("lado") or _lado(c)
-    tem = _tem(d)
+    tem = _tem(d, c.narr)
     ox = 170 if lado == 1 else W - 170 - 640
     xt = (900 if lado == 1 else 200) if tem else 220
     wt = (W - xt - 140) if (tem and lado == 1) else ((W - 200 - 760) if tem else W - 440)
@@ -272,7 +281,7 @@ def l_numero(c, d):
     if not num:
         raise ValueError("numero")
     lado = _lado(c)
-    tem = _tem(d)
+    tem = _tem(d, c.narr)
     cx = 230 if (lado == 1 or not tem) else W - 230 - 700
     if not tem:
         cx = W / 2 - 350
@@ -308,7 +317,7 @@ def l_lista(c, d):
     its = [x for x in (d.get("itens") or []) if isinstance(x, dict) and x.get("texto")][:4]
     if len(its) < 2:
         raise ValueError("lista")
-    tem = _tem(d)
+    tem = _tem(d, c.narr)
     x0 = 260 if not tem else (260 if _lado(c) == -1 else 820)
     if tem:
         ox = W - 180 - 560 if _lado(c) == -1 else 180
@@ -337,7 +346,7 @@ def l_pergunta(c, d):
     txt = str(d.get("texto") or "").strip()
     if not txt:
         raise ValueError("pergunta")
-    tem = _tem(d)
+    tem = _tem(d, c.narr)
     bx, by, bw, bh = (760, 170, 1000, 560) if tem else (420, 200, 1080, 600)
     if tem:
         objeto(c, d, 160, 360, 560, 0.05, rot=-5)
@@ -397,7 +406,7 @@ def l_seta(c, d):
     if not (a and b):
         raise ValueError("seta")
     ts = _tempos(c, 3, d, gats=[None, d.get("gatilho_seta"), d.get("gatilho_para")])
-    tem = _tem(d)
+    tem = _tem(d, c.narr)
     if tem:
         objeto(c, d, 120, 120, 460, ts[0], rot=-6)
     for j, (txt, x, cor_b, t) in enumerate([(a, 200 if not tem else 620, PAPEL, ts[0]), (b, 1180, COR["amarelo"], ts[2])]):
@@ -462,7 +471,7 @@ def extras(c, d, livres, n=3):
     ics = [g.norm(str(i)).replace(" ", "_") for i in (d.get("icones") or []) if isinstance(i, str)]
     ics = [i for i in ics if i in db and USADOS[i] < 2][:2]
     if not ics:
-        achados = [k for k in db if len(k) > 3 and k.replace("_", " ") in g.norm(c.narr) and USADOS[k] < 2]
+        achados = [k for k in _na_fala(c.narr, db) if USADOS[k] < 2]
         ics = achados[:1] or [min(EXTRA_GERAL, key=lambda k: (USADOS[k], rnd.random()))]
     for i in ics:
         USADOS[i] += 1
