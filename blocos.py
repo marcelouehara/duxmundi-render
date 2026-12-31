@@ -131,4 +131,13 @@ def transicao_rabisco(pid, pasta, cor):
     s = open(f"{DIR}/hw-scribble-transition.html").read()
     s = _ids(s, "hw-scribble-transition", pid)
     s = s.replace("color: null,", f'color: "{cor}",', 1)
+    # versao rapida (1,2 s): a original cobre a tela por 1 s, demais para cena de 3,4 s
+    for a, z in [('data-duration="2.2"', 'data-duration="1.2"'), ("DUR = 2.2", "DUR = 1.2"),
+                 ('duration: 0.55, ease: "power2.in" }, 0.04 * i', 'duration: 0.3, ease: "power2.in" }, 0.022 * i'),
+                 ('duration: 0.12, ease: "none" }, 0.8)', 'duration: 0.08, ease: "none" }, 0.44)'),
+                 ('duration: 0.15, ease: "none" }, 1.42)', 'duration: 0.1, ease: "none" }, 0.72)'),
+                 ('duration: 0.5, ease: "power2.out" },\n            1.42 + 0.035 * i', 'duration: 0.28, ease: "power2.out" },\n            0.72 + 0.02 * i'),
+                 ('{ visibility: "hidden" }, 2.17)', '{ visibility: "hidden" }, 1.18)')]:
+        assert a in s, a
+        s = s.replace(a, z)
     return s

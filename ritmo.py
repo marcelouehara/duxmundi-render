@@ -16,6 +16,7 @@ Tipos do motor reaproveitados: foto, documento, jornal, grafico, versus, linha_d
 """
 import json
 import os
+import subprocess
 import re
 import shutil
 
@@ -407,6 +408,27 @@ def montar(pasta, falas, duracoes, W=1920, H=1080, audio_pat="assets/audio/f{i:0
         bs = [b for b in (f.get("beats") or []) if isinstance(b, dict)] or [f.get("cena") or {"tipo": "palavra"}]
         for b, dd in zip(bs, dividir(f.get("narration", ""), bs, vd)):
             plano.append((i, b, dd))
+    try:  # desenhos dos layouts de montagem (caderno.py): traco simples, cor chapada, objeto sozinho no branco
+        import imagens
+        from concurrent.futures import ThreadPoolExecutor
+        os.makedirs(f"{pasta}/assets/img", exist_ok=True)
+        banco = imagens.Banco([], g.LG)
+        pedidos = [(k, b) for k, (_, b, _) in enumerate(plano) if b.get("tipo") in caderno.COM_DESENHO and b.get("desenho")]
+
+        def _des(kb):
+            k, b = kb
+            rel = f"assets/img/d{k}.png"
+            if banco.desenho(b["desenho"], f"{pasta}/{rel}", caderno.ESTILO, w=1024, h=1024, max_ia=max_ia):
+                b["_img"] = rel
+                tmp = f"{pasta}/{rel}.a.png"  # tira o fundo branco (o multiply nao vale dentro da cena isolada)
+                r = subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", f"{pasta}/{rel}", "-vf", "format=rgba,colorkey=0xFFFFFF:0.10:0.06", tmp])
+                if r.returncode == 0 and os.path.exists(tmp):
+                    os.replace(tmp, f"{pasta}/{rel}")
+        with ThreadPoolExecutor(4) as ex:
+            list(ex.map(_des, pedidos))
+        print(f"desenhos: {sum(1 for _, b in pedidos if b.get('_img'))}/{len(pedidos)}", flush=True)
+    except Exception as e:  # noqa: BLE001
+        print("desenhos falharam:", e, flush=True)
     try:
         import imagens
         imagens.preparar([{"narration": b.get("fala", ""), "cena": b} for _, b, _ in plano], pasta, g.LG, g.ESTILO_IA, vertical=H > W, fontes=fontes, so_ia=so_ia, max_ia=max_ia)
@@ -446,12 +468,12 @@ def montar(pasta, falas, duracoes, W=1920, H=1080, audio_pat="assets/audio/f{i:0
     os.makedirs(f"{pasta}/assets/bandeiras", exist_ok=True)
     for a in assets:
         shutil.copy(f"{g.AQUI}/geo/bandeiras/{a}.svg", f"{pasta}/assets/bandeiras/{a}.svg")
-    for k, (x, tp) in enumerate(cortes):  # rabisco e um bloco proprio (2,2 s, cobre a tela no meio)
+    for k, (x, tp) in enumerate(cortes):  # rabisco e um bloco proprio (1,2 s, cobre a tela no meio)
         if tp == "rabisco":
             rid = f"rb{k}"
             cor = [g.CORES["rosa"], g.CORES["azul"], g.CORES["vinho"], g.CORES["verde"]][k % 4]
             open(f"{pasta}/compositions/{rid}.html", "w").write(blocos.transicao_rabisco(rid, pasta, cor))
-            hosts.append(f'<div id="{rid}h" data-composition-id="{rid}" data-composition-src="compositions/{rid}.html" data-start="{max(0, x - 1.1):.2f}" data-duration="2.2" '
+            hosts.append(f'<div id="{rid}h" data-composition-id="{rid}" data-composition-src="compositions/{rid}.html" data-start="{max(0, x - 0.6):.2f}" data-duration="1.2" '
                          f'data-track-index="4" data-track-kind="graphics" data-width="{W}" data-height="{H}" style="z-index:6"></div>')
     efeitos = [(x, tp) for x, tp in cortes if tp not in ("seco", "rabisco")]
     if efeitos:
@@ -463,3 +485,6 @@ def montar(pasta, falas, duracoes, W=1920, H=1080, audio_pat="assets/audio/f{i:0
                "paths": {"blocks": "compositions", "components": "compositions/components", "assets": "assets"}},
               open(f"{pasta}/hyperframes.json", "w"))
     return t, tipos, len(cortes)
+
+
+import caderno  # noqa: E402  (layouts de montagem; registra objeto_texto, comparar, numero, lista, pergunta, grifo, seta_causa)
