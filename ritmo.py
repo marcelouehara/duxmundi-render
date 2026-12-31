@@ -19,12 +19,13 @@ import os
 import re
 import shutil
 
+import blocos
 import geo_hf as g
 
 ESC = "#1b1b1b"          # fundo da cena escura (quadro-negro)
 GIZ = "#fffdf7"          # texto na cena escura
 NOVOS = ("palavra", "contador", "barra", "icone", "seta", "lista")
-TRANS = ["seco", "clarao", "seco", "glitch", "seco", "borrao", "seco", "painel", "seco", "clarao", "glitch", "seco", "borrao", "painel"]
+TRANS = ["seco", "clarao", "seco", "rabisco", "glitch", "seco", "borrao", "seco", "painel", "rabisco", "seco", "clarao", "glitch", "seco", "borrao", "rabisco"]
 
 
 def _l(v, n):
@@ -131,7 +132,7 @@ def t_contador(c, d):
     y = H / 2 - fs * 0.7
     c.front.append(f'<div id="{e}" style="position:absolute;left:{150*u:.0f}px;top:{y:.0f}px;width:{W - 300*u:.0f}px;text-align:center;font-family:\'{g.FT}\';'
                    f'font-weight:900;font-size:{fs:.0f}px;line-height:1.1;color:{dest};font-variant-numeric:tabular-nums">'
-                   f'{g.esc(pre).replace(" ", "&nbsp;")}<span id="{e}n">{g.esc(amostra[len(pre):len(amostra) - len(suf) if suf else None])}</span>{g.esc(suf).replace(" ", "&nbsp;")}</div>')
+                   f'{g.esc(pre)}{"&nbsp;" if pre.endswith(" ") else ""}<span id="{e}n">{g.esc(amostra[len(pre):len(amostra) - len(suf) if suf else None])}</span>{"&nbsp;" if suf.startswith(" ") else ""}{g.esc(suf)}</div>')
     dur = min(1.3, max(0.6, c.d * 0.55))
     c.js.append(f'(() => {{ const o = {{ v: {ini} }}; const el = document.querySelector("#{e}n"); '
                 f'const f = (x) => x.toLocaleString("pt-BR", {{ minimumFractionDigits: {dec}, maximumFractionDigits: {dec}, useGrouping: {"false" if ano else "true"} }}); '
@@ -420,9 +421,17 @@ def montar(pasta, falas, duracoes, W=1920, H=1080, audio_pat="assets/audio/f{i:0
         fala = str(b.get("fala") or falas[i].get("narration", ""))
         vd = max(0.6, dd - 0.05)
         b, kar = adaptar(b)
-        h, tipo, _ = g.montar_cena(pid, b, fala, vd, W, H, None, assets, False)
+        tipo = None
+        if str(b.get("tipo")) in blocos.TIPOS:
+            try:
+                h, tipo = blocos.montar(pid, b, dd, pasta), str(b["tipo"])
+                kar = False
+            except Exception as e:  # noqa: BLE001
+                print(f"bloco {pid} ({b.get('tipo')}) falhou: {e}; usando palavra", flush=True)
+                b = {"tipo": "palavra", "texto": b.get("texto") or b.get("depois") or b.get("circulado") or g.palavras_fortes(fala, 3), "escuro": b.get("escuro")}
+        if tipo is None:
+            h, tipo, _ = g.montar_cena(pid, b, fala, vd, W, H, None, assets, False)
         d_real = round(dd, 2)
-        h = h.replace(f'data-composition-id="{pid}"', f'data-composition-id="{pid}"', 1)
         if kar:
             h = legenda_baixo(h, pid, fala, vd, W, H, bool(b.get("escuro")))
         if k > 0:
@@ -437,7 +446,14 @@ def montar(pasta, falas, duracoes, W=1920, H=1080, audio_pat="assets/audio/f{i:0
     os.makedirs(f"{pasta}/assets/bandeiras", exist_ok=True)
     for a in assets:
         shutil.copy(f"{g.AQUI}/geo/bandeiras/{a}.svg", f"{pasta}/assets/bandeiras/{a}.svg")
-    efeitos = [(x, tp) for x, tp in cortes if tp != "seco"]
+    for k, (x, tp) in enumerate(cortes):  # rabisco e um bloco proprio (2,2 s, cobre a tela no meio)
+        if tp == "rabisco":
+            rid = f"rb{k}"
+            cor = [g.CORES["rosa"], g.CORES["azul"], g.CORES["vinho"], g.CORES["verde"]][k % 4]
+            open(f"{pasta}/compositions/{rid}.html", "w").write(blocos.transicao_rabisco(rid, pasta, cor))
+            hosts.append(f'<div id="{rid}h" data-composition-id="{rid}" data-composition-src="compositions/{rid}.html" data-start="{max(0, x - 1.1):.2f}" data-duration="2.2" '
+                         f'data-track-index="4" data-track-kind="graphics" data-width="{W}" data-height="{H}" style="z-index:6"></div>')
+    efeitos = [(x, tp) for x, tp in cortes if tp not in ("seco", "rabisco")]
     if efeitos:
         open(f"{pasta}/compositions/trans.html", "w").write(transicoes(efeitos, t, W, H))
         hosts.append(f'<div id="trans" data-composition-id="trans" data-composition-src="compositions/trans.html" data-start="0" data-duration="{t}" data-track-index="2" '
