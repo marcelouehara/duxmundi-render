@@ -1,4 +1,5 @@
-"""Modo RITMO (31/12/2026, pedido do Marcelo para o longo do BVAMR): a tela muda a cada ~2 s.
+"""Modo RITMO (31/12/2026, pedido do Marcelo para o longo do BVAMR): a tela muda a cada ~3,4 s (1o teste com 2 s; ele pediu 3,4).
+Imagens: so ilustracao de IA (Cloudflare, cartoon sem rosto); foto real nao ficou boa no BVAMR.
 
 Cada fala (narration, 1 audio do Fish) vem com "beats": pedacos da fala, cada um com UMA imagem.
   {"narration": "...", "beats": [{"fala": "trecho exato da fala", "tipo": "palavra", ...}, ...]}
@@ -396,7 +397,7 @@ def dividir(narr, beats, vd):
     return [round(x, 2) for x in ds]
 
 
-def montar(pasta, falas, duracoes, W=1920, H=1080, audio_pat="assets/audio/f{i:02d}.mp3", fontes=None):
+def montar(pasta, falas, duracoes, W=1920, H=1080, audio_pat="assets/audio/f{i:02d}.mp3", fontes=None, so_ia=True, max_ia=40):
     """falas: [{"narration", "beats": [...]}]; duracoes: s de voz por fala. Devolve (total, tipos, n_cortes)."""
     os.makedirs(f"{pasta}/compositions", exist_ok=True)
     g.PASTA[0] = pasta
@@ -407,7 +408,7 @@ def montar(pasta, falas, duracoes, W=1920, H=1080, audio_pat="assets/audio/f{i:0
             plano.append((i, b, dd))
     try:
         import imagens
-        imagens.preparar([{"narration": b.get("fala", ""), "cena": b} for _, b, _ in plano], pasta, g.LG, g.ESTILO_IA, vertical=H > W, fontes=fontes)
+        imagens.preparar([{"narration": b.get("fala", ""), "cena": b} for _, b, _ in plano], pasta, g.LG, g.ESTILO_IA, vertical=H > W, fontes=fontes, so_ia=so_ia, max_ia=max_ia)
     except Exception as e:  # noqa: BLE001
         print("imagens: preparo falhou:", e, flush=True)
     t, hosts, audios, tipos, cortes, assets = 0.0, [], [], [], [], set()

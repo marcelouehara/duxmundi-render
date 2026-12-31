@@ -204,7 +204,7 @@ class Banco:
         return False
 
 
-def preparar(cenas, pasta, lg, estilo, vertical=False, fontes=None, jornal_foto=False):
+def preparar(cenas, pasta, lg, estilo, vertical=False, fontes=None, jornal_foto=False, so_ia=False, max_ia=None):
     """baixa/gera as imagens das cenas de imagem e grava em spec["_img"] / spec["_credito"]."""
     if not any(isinstance(c.get("cena"), dict) and str(c["cena"].get("tipo", "")).lower() in TIPOS_IMG for c in cenas):
         return
@@ -216,7 +216,7 @@ def preparar(cenas, pasta, lg, estilo, vertical=False, fontes=None, jornal_foto=
             fontes = []
     os.makedirs(f"{pasta}/assets/img", exist_ok=True)
     b = Banco(fontes, lg)
-    max_ia = 4 if vertical else 12
+    max_ia = max_ia or (4 if vertical else 12)
     for i, c in enumerate(cenas):
         spec = c.get("cena")
         if not isinstance(spec, dict):
@@ -232,8 +232,11 @@ def preparar(cenas, pasta, lg, estilo, vertical=False, fontes=None, jornal_foto=
             elif tipo == "jornal":
                 if b.desenho(spec.get("desenho") or spec.get("busca"), dest, estilo, max_ia=max_ia):
                     spec["_img"] = rel
-                elif (cred := b.foto(spec.get("busca"), dest)):
+                elif not so_ia and (cred := b.foto(spec.get("busca"), dest)):
                     spec["_img"], spec["_credito"] = rel, cred
+            elif so_ia:  # BVAMR ritmo (31/12/2026, pedido do Marcelo): foto real nao ficou boa, so ilustracao de IA
+                if b.desenho(spec.get("desenho") or spec.get("busca"), dest, estilo, max_ia=max_ia):
+                    spec["_img"], spec["_desenho"] = rel, True
             else:
                 cred = b.foto(spec.get("busca"), dest)
                 if cred:
