@@ -116,6 +116,12 @@ for lg in ("en", "es"):
     x = job.get(lg) or {}
     if x.get("title"):
         trad[lg] = {"title": x["title"], "description": (x.get("description") or "") + "\n\n" + "\n".join(marcas)}
+# Dux Tech (31/12/2026, pedido do Marcelo): o n8n nao traduz, entao traduz aqui (titulo/descricao pela API + faixas EN e ES)
+if not trad and cm.MARCA == "tec" and not teste:
+    import traducao
+    trad, novas = traducao.tudo(job, "pt", ["en", "es"], PROJ, duracoes, total, marcas)
+    for lg in novas:
+        res[f"faixa_{lg}"] = True
 
 if teste:
     res["url"] = "(teste: nao subiu no YouTube; mp4 nos artefatos do Actions)"
