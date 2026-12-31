@@ -97,6 +97,8 @@ def t_palavra(c, d):
         c.front.append(f'<div id="{es}" style="position:absolute;left:{200*u:.0f}px;top:{y + fs * 1.35:.0f}px;width:{W - 400*u:.0f}px;text-align:center;font-family:\'{g.FT}\';'
                        f'font-weight:800;font-size:{fs2:.0f}px;color:{dest if not esc_ else GIZ};opacity:0.92">{g.esc(sub)}</div>')
         c.anim(es, 0.35, "{ opacity: 0, y: 30 }")
+    import caderno as _cd  # elementos de apoio nos cantos (a palavra fica no meio)
+    _cd.extras(c, d, ["te", "td", "be", "bd"], n=3 if c.d >= 3.2 else 2)
 
 
 def _numero(v):
@@ -408,6 +410,7 @@ def montar(pasta, falas, duracoes, W=1920, H=1080, audio_pat="assets/audio/f{i:0
         bs = [b for b in (f.get("beats") or []) if isinstance(b, dict)] or [f.get("cena") or {"tipo": "palavra"}]
         for b, dd in zip(bs, dividir(f.get("narration", ""), bs, vd)):
             plano.append((i, b, dd))
+    caderno.USADOS.clear()
     try:  # desenhos dos layouts de montagem (caderno.py): traco simples, cor chapada, objeto sozinho no branco
         import imagens
         from concurrent.futures import ThreadPoolExecutor
