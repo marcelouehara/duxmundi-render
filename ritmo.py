@@ -417,11 +417,26 @@ def montar(pasta, falas, duracoes, W=1920, H=1080, audio_pat="assets/audio/f{i:0
         from concurrent.futures import ThreadPoolExecutor
         os.makedirs(f"{pasta}/assets/img", exist_ok=True)
         banco = imagens.Banco([], g.LG)
-        pedidos = [(k, b) for k, (_, b, _) in enumerate(plano) if b.get("tipo") in caderno.COM_DESENHO and b.get("desenho")]
+        pedidos = []
+        for k, (_, b, _) in enumerate(plano):
+            b.setdefault("extras", False)  # 31/12: sem icones de enfeite (a referencia tem pouca coisa e grande)
+            if b.get("tipo") in caderno.COM_DESENHO + lousa.COM_DESENHO and b.get("desenho"):
+                pedidos.append((f"{k}", b))
+            if b.get("tipo") == "colunas":
+                for j, ld in enumerate([b.get("a"), b.get("b")]):
+                    if isinstance(ld, dict) and ld.get("desenho"):
+                        pedidos.append((f"{k}{'ab'[j]}", ld))
 
         def _des(kb):
             k, b = kb
             rel = f"assets/img/d{k}.png"
+            prov = os.environ.get("DESENHO_PROVISORIO")  # so teste local sem cota: copia um desenho de uma pasta
+            if prov and os.path.isdir(prov):
+                fs_ = sorted(f for f in os.listdir(prov) if f.endswith(".png"))
+                if fs_:
+                    shutil.copy(f"{prov}/{fs_[g._semente(k) % len(fs_)]}", f"{pasta}/{rel}")
+                    b["_img"] = rel
+                    return
             if banco.desenho(b["desenho"], f"{pasta}/{rel}", caderno.ESTILO, w=1024, h=1024, max_ia=max_ia):
                 b["_img"] = rel
                 tmp = f"{pasta}/{rel}.a.png"  # tira o fundo branco (o multiply nao vale dentro da cena isolada)
@@ -484,7 +499,12 @@ def montar(pasta, falas, duracoes, W=1920, H=1080, audio_pat="assets/audio/f{i:0
         open(f"{pasta}/compositions/trans.html", "w").write(transicoes(efeitos, t, W, H))
         hosts.append(f'<div id="trans" data-composition-id="trans" data-composition-src="compositions/trans.html" data-start="0" data-duration="{t}" data-track-index="2" '
                      f'data-track-kind="graphics" data-width="{W}" data-height="{H}" style="z-index:5"></div>')
-    open(f"{pasta}/index.html", "w").write(g.raiz_html(t, hosts, audios, W, H))
+    raiz = g.raiz_html(t, hosts, audios, W, H)
+    for arq in ("rough.js", "rabisco.js"):  # traco a mao (lousa.py)
+        shutil.copy(f"{blocos.DIR}/{arq}", f"{pasta}/assets/{arq}")
+    gs = '<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>'
+    raiz = raiz.replace(gs, gs + '\n    <script src="assets/rough.js"></script>\n    <script src="assets/rabisco.js"></script>', 1)
+    open(f"{pasta}/index.html", "w").write(raiz)
     json.dump({"$schema": "https://hyperframes.heygen.com/schema/hyperframes.json",
                "paths": {"blocks": "compositions", "components": "compositions/components", "assets": "assets"}},
               open(f"{pasta}/hyperframes.json", "w"))
@@ -492,3 +512,4 @@ def montar(pasta, falas, duracoes, W=1920, H=1080, audio_pat="assets/audio/f{i:0
 
 
 import caderno  # noqa: E402  (layouts de montagem; registra objeto_texto, comparar, numero, lista, pergunta, grifo, seta_causa)
+import lousa  # noqa: E402,F401  (gramatica da referencia: img_texto, colunas, gigante, carimbo)
