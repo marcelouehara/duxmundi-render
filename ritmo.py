@@ -17,6 +17,7 @@ Tipos do motor reaproveitados: foto, documento, jornal, grafico, versus, linha_d
 import json
 import os
 import subprocess
+import urllib.parse
 import re
 import shutil
 
@@ -420,15 +421,34 @@ def montar(pasta, falas, duracoes, W=1920, H=1080, audio_pat="assets/audio/f{i:0
         pedidos = []
         for k, (_, b, _) in enumerate(plano):
             b.setdefault("extras", False)  # 31/12: sem icones de enfeite (a referencia tem pouca coisa e grande)
-            if b.get("tipo") in caderno.COM_DESENHO + lousa.COM_DESENHO and b.get("desenho"):
+            if b.get("tipo") in caderno.COM_DESENHO + lousa.COM_DESENHO and (b.get("desenho") or b.get("objeto")):
                 pedidos.append((f"{k}", b))
             if b.get("tipo") == "colunas":
                 for j, ld in enumerate([b.get("a"), b.get("b")]):
-                    if isinstance(ld, dict) and ld.get("desenho"):
+                    if isinstance(ld, dict) and (ld.get("desenho") or ld.get("objeto")):
                         pedidos.append((f"{k}{'ab'[j]}", ld))
+
+        objs = json.load(open(f"{g.AQUI}/geo/objetos3d.json"))  # objetos 3D do Fluent Emoji (MIT): principal, sem cota
+
+        def _obj3d(k, b):
+            nome = str(b.get("objeto") or "").strip()
+            cam = objs.get(nome) or objs.get(nome.lower())
+            if not cam:
+                return False
+            rel = f"assets/img/o{k}.png"
+            url = "https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/" + urllib.parse.quote(cam)
+            r = subprocess.run(["curl", "-4", "-sL", "--max-time", "60", "-o", f"{pasta}/{rel}", url])
+            if r.returncode == 0 and os.path.exists(f"{pasta}/{rel}") and os.path.getsize(f"{pasta}/{rel}") > 2000:
+                b["_img"], b["_3d"] = rel, True
+                return True
+            return False
 
         def _des(kb):
             k, b = kb
+            if _obj3d(k, b):
+                return
+            if not b.get("desenho"):
+                return
             rel = f"assets/img/d{k}.png"
             prov = os.environ.get("DESENHO_PROVISORIO")  # so teste local sem cota: copia um desenho de uma pasta
             if prov and os.path.isdir(prov):
@@ -445,7 +465,7 @@ def montar(pasta, falas, duracoes, W=1920, H=1080, audio_pat="assets/audio/f{i:0
                     os.replace(tmp, f"{pasta}/{rel}")
         with ThreadPoolExecutor(4) as ex:
             list(ex.map(_des, pedidos))
-        print(f"desenhos: {sum(1 for _, b in pedidos if b.get('_img'))}/{len(pedidos)}", flush=True)
+        print(f"imagens: {sum(1 for _, b in pedidos if b.get('_3d'))} objetos 3D + {sum(1 for _, b in pedidos if b.get('_img') and not b.get('_3d'))} desenhos IA de {len(pedidos)}", flush=True)
     except Exception as e:  # noqa: BLE001
         print("desenhos falharam:", e, flush=True)
     try:

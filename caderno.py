@@ -139,7 +139,9 @@ def objeto(c, spec, x, y, w, t, rot=None):
     if spec.get("escuro"):  # traco preto some no fundo escuro: o desenho ganha um disco de papel atras
         c.back.append(f'<div id="{e}d" style="position:absolute;left:{x + w*0.06:.0f}px;top:{y + w*0.06:.0f}px;width:{w*0.88:.0f}px;height:{w*0.88:.0f}px;border-radius:50%;background:{PAPEL};border:8px solid {TINTA}"></div>')
         c.js.append(f'tl.fromTo("#{e}d", {{ opacity: 0, scale: 0.3 }}, {{ opacity: 1, scale: 1, duration: 0.35, ease: "back.out(1.7)" }}, {t:.2f});')
-    c.back.append(f'<img id="{e}" src="{img}" style="position:absolute;left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{w:.0f}px;object-fit:contain;mix-blend-mode:multiply;transform:rotate({rot}deg)">')
+    if spec.get("_3d"):  # objeto 3D (256 px): menor e centralizado no lugar, sem multiply (ja vem recortado)
+        x, y, w = x + w * 0.12, y + w * 0.12, w * 0.76
+    c.back.append(f'<img id="{e}" src="{img}" style="position:absolute;left:{x:.0f}px;top:{y:.0f}px;width:{w:.0f}px;height:{w:.0f}px;object-fit:contain;{"" if spec.get("_3d") else "mix-blend-mode:multiply;"}transform:rotate({rot}deg)">')
     c.js.append(f'tl.fromTo("#{e}", {{ opacity: 0, scale: 0.2, rotation: {rot - 25} }}, {{ opacity: 1, scale: 1, rotation: {rot}, duration: 0.45, ease: "back.out(1.9)" }}, {t:.2f});')
     c.js.append(f'tl.fromTo("#{e}s", {{ opacity: 0 }}, {{ opacity: 1, duration: 0.3 }}, {t + 0.15:.2f});')
     c.js.append(f'tl.to("#{e}", {{ y: -14, duration: 0.9, yoyo: true, repeat: {max(1, int(c.d / 0.9))}, ease: "sine.inOut" }}, {t + 0.45:.2f});')

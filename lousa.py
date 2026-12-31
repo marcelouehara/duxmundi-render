@@ -118,7 +118,7 @@ def l_colunas(c, d):
         t0 = 0.35 if j == 0 else max(meio - 0.2, c.T(" ".join(str(lado.get("rotulo") or lado["destaque"]).split()[:2]), meio))
         imgs = lado.get("_img")
         if imgs:
-            sub = {"_img": imgs}
+            sub = {"_img": imgs, "_3d": lado.get("_3d")}
             cd.objeto(c, sub, cx - 150, 190, 300, t0, rot=[-5, 5][j])
         rot = str(lado.get("rotulo") or "").upper()
         if rot:
