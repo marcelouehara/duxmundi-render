@@ -402,6 +402,9 @@ def dividir(narr, beats, vd):
     return [round(x, 2) for x in ds]
 
 
+INI_FALA = {}
+
+
 def montar(pasta, falas, duracoes, W=1920, H=1080, audio_pat="assets/audio/f{i:02d}.mp3", fontes=None, so_ia=True, max_ia=40):
     """falas: [{"narration", "beats": [...]}]; duracoes: s de voz por fala. Devolve (total, tipos, n_cortes)."""
     os.makedirs(f"{pasta}/compositions", exist_ok=True)
@@ -474,7 +477,8 @@ def montar(pasta, falas, duracoes, W=1920, H=1080, audio_pat="assets/audio/f{i:0
     except Exception as e:  # noqa: BLE001
         print("imagens: preparo falhou:", e, flush=True)
     t, hosts, audios, tipos, cortes, assets = 0.0, [], [], [], [], set()
-    ini_fala = {}
+    ini_fala = INI_FALA  # inicio de cada fala em s (o longo.py usa para os capitulos)
+    ini_fala.clear()
     for k, (i, b, dd) in enumerate(plano):
         if i not in ini_fala:
             ini_fala[i] = t
